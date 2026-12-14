@@ -1,9 +1,11 @@
 # Testing
 
-Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and the
-first behavioral test of `@nuxt-skills/core`. The M0 documentation audit and its
-tests remain in the main repository, and the `docs` GitHub Actions workflow runs
-everything on Node 22. Runtime test suites are planned for M1–M4.
+Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and
+the behavioral tests of `@nuxt-skills/core`: the schema/version contract and
+the content model for skills and references. The M0 documentation audit and
+its tests remain in the main repository, and the `docs` GitHub Actions
+workflow runs everything on Node 22. Further runtime test suites are planned
+for M1–M4.
 
 ## 1. Principles
 

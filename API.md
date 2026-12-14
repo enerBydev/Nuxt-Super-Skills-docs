@@ -1,8 +1,9 @@
 # API
 
-Status: **planned**. This document is the M0 contract proposal for the CLI
-and MCP surfaces. It is not implemented yet. When M2 and M3 land, this file
-is updated with verified behavior and the status line changes.
+Status: **mixed**. The `@nuxt-skills/core` content model (section 8) is
+implemented and tested. The CLI and MCP surfaces remain planned: this file is
+the M0 contract proposal for them and they are not implemented yet. When M2
+and M3 land, those sections are updated with verified behavior.
 
 ## 1. Conventions
 
@@ -255,7 +256,181 @@ Limits are constants in one module, tested, and may only change with a documente
 - Snapshot schema versions are independent from package versions and are
   recorded in every manifest.
 
-## 8. Related documents
+## 8. Core content model (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1**. This section documents the content-model API
+of `@nuxt-skills/core`. It is not a CLI or MCP surface; those remain planned
+as described above.
+
+### 8.1 Documents and paths
+
+Paths are POSIX, relative to the corpus root, and identical on every
+platform.
+
+| Kind | Path | Required frontmatter |
+| --- | --- | --- |
+| Router skill | `skills/SKILL.md` | `name`, `description`, `triggers`, `sources`, `license` |
+| Domain skill | `skills/<name>/SKILL.md` | the same fields; the directory must equal `name` |
+| Reference | `references/<domain>/<topic>.md` | `sources`, `license`, `last_verified` |
+
+`role` is optional (`router` or `domain`, default `domain`) and must agree
+with the path. `owns` is an optional topic list on skills. `title` is an
+optional reference field. The `references/` directory itself is optional.
+
+### 8.2 Frontmatter subset
+
+The parser supports a deliberately small subset, not YAML:
+
+```text
+---
+# full-line comment
+key: plain scalar
+quoted: "double quoted"
+other: 'single quoted'
+list:
+  - first item
+  - second item
+---
+```
+
+Supported syntax:
+
+- the opening `---` on the first line and a closing `---` on its own line;
+- keys matching `[A-Za-z][A-Za-z0-9_-]*`, one per line;
+- `key: value` scalars, either plain or wrapped in matching single or double
+  quotes without escapes;
+- block lists with exactly two spaces of indentation and `- ` before each
+  item;
+- full-line comments. A `#` anywhere else is literal text, not a comment.
+
+Rejected explicitly with `UNSUPPORTED_SYNTAX`, `FRONTMATTER_INVALID`,
+`DUPLICATE_KEY` or `FORBIDDEN_KEY`: flow collections (`[...]`, `{...}`),
+anchors (`&`), aliases (`*`), tags (`!`), block scalars (`|`, `>`), nested
+mappings, tabs in frontmatter, duplicate keys, unterminated delimiters or
+quotes, list items without a key, and the keys `__proto__`, `constructor`
+and `prototype`.
+
+### 8.3 Field rules
+
+Skill fields:
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `name` | yes | Lowercase slug, at most 64 characters |
+| `description` | yes | Non-empty single line, at most 1024 characters |
+| `role` | no | `router` or `domain`; must match the path |
+| `triggers` | yes | Block list of 1–32 unique (case-insensitive) phrases, each at most 128 characters |
+| `sources` | yes | Block list of 1–64 unique lowercase source IDs |
+| `license` | yes | SPDX-shaped licence expression, at most 128 characters |
+| `owns` | no | Block list of at most 64 unique `<domain>/<topic>` topics |
+
+Reference fields:
+
+| Field | Required | Rule |
+| --- | --- | --- |
+| `title` | no | Non-empty title, at most 200 characters |
+| `sources` | yes | Non-empty block list of unique lowercase source IDs |
+| `license` | yes | SPDX-shaped licence expression |
+| `last_verified` | yes | Real ISO-8601 calendar date (`YYYY-MM-DD`) |
+
+`sources` are registry IDs, not URLs or titles. Licence policy (which
+expressions are allowed) and source resolution against a registry belong to
+the registry and snapshot milestones; this content model validates shape and
+redistribution metadata presence only.
+
+### 8.4 Corpus invariants
+
+`loadCorpus` reads the tree and enforces:
+
+- exactly one router skill; the path convention allows at most one, and a
+  corpus without it fails with `ROUTER_MISSING`;
+- unique skill names (`DUPLICATE_SKILL_NAME`);
+- the router owns no topic (`ROUTER_OWNS_TOPIC`);
+- every topic has exactly one owning skill (`DUPLICATE_TOPIC_OWNER`).
+
+Any invalid document fails the whole load with a `ContentError`; a partial
+corpus is never returned or indexed. Skills and references are sorted by
+path and ownership is sorted by topic, so the same files always produce the
+same structure.
+
+### 8.5 Limits
+
+| Limit | Value |
+| --- | --- |
+| Document | 256 KiB |
+| Frontmatter | 16 KiB and 128 lines |
+| Scalar | 4096 characters |
+| List items per field | 64 |
+| Skill name / description | 64 / 1024 characters |
+| Triggers | 32 items of 128 characters |
+| Sources per document | 64 |
+| Topics per skill | 64 of 128 characters |
+| Licence / title | 128 / 200 characters |
+
+Limits are constants in `CONTENT_LIMITS`; a document over a limit is
+rejected, never truncated or partially parsed.
+
+### 8.6 API
+
+| Export | Purpose |
+| --- | --- |
+| `parseSkill(text, path)` | Parse and validate one skill document |
+| `parseReference(text, path)` | Parse and validate one reference document |
+| `loadCorpus(root)` | Load, validate and assemble a corpus from a directory tree |
+| `CONTENT_LIMITS` | Frozen limit constants |
+| `CONTENT_ERROR_CODES` | Frozen tuple of stable error codes |
+| `ContentError` | Typed error with `code`, `path`, `line`, `field` and `details` |
+| `isContentError(value)` | Runtime narrowing helper |
+| `Skill`, `Reference`, `Corpus`, `TopicOwner`, `SkillRole`, `ContentDocument`, `ContentLimits` | Parsed domain types |
+| `ContentErrorCode`, `ContentErrorContext`, `ContentErrorDetails`, `ContentErrorDetailValue` | Error types |
+
+The existing schema/version exports (`SCHEMA`, `SCHEMA_VERSION`,
+`isSupportedSchemaVersion`, `assertSupportedSchemaVersion`,
+`compareSchemaVersions`, `UnsupportedSchemaVersionError`) are unchanged.
+
+### 8.7 Error codes
+
+| Group | Codes |
+| --- | --- |
+| Input and encoding | `CORPUS_NOT_FOUND`, `CONTENT_READ_FAILED`, `CONTENT_TOO_LARGE`, `INVALID_ENCODING` |
+| Paths and entries | `INVALID_PATH`, `SYMLINK_NOT_ALLOWED`, `UNEXPECTED_ENTRY`, `MISSING_ENTRY` |
+| Frontmatter | `FRONTMATTER_MISSING`, `FRONTMATTER_UNTERMINATED`, `FRONTMATTER_TOO_LARGE`, `FRONTMATTER_INVALID`, `UNSUPPORTED_SYNTAX`, `FORBIDDEN_KEY`, `DUPLICATE_KEY` |
+| Schema | `UNKNOWN_FIELD`, `MISSING_FIELD`, `INVALID_FIELD`, `EMPTY_BODY` |
+| Corpus | `DUPLICATE_SKILL_NAME`, `ROUTER_MISSING`, `ROUTER_OWNS_TOPIC`, `DUPLICATE_TOPIC_OWNER` |
+
+Codes are stable; consumers match on `code`, never on the message. Messages
+are deterministic, contain only corpus-relative paths and never include the
+corpus root, absolute paths or a stack trace.
+
+### 8.8 Security rules
+
+- Upstream frontmatter and body are data. The parser never evaluates,
+  imports, spawns a process, executes a template or interprets directives.
+  The body is preserved as inert text (after LF normalization) and the
+  parser is tested against injected instructions, HTML, template syntax and
+  `__proto__` text.
+- Frontmatter is parsed into a `Map`, then copied field by field into frozen
+  objects. Hostile keys are rejected before assignment, so prototype
+  pollution is not possible.
+- Filesystem loading is confined to the corpus root. Traversal, absolute
+  paths, Windows separators, NUL bytes, control characters and symbolic
+  links (file or directory) are rejected.
+- UTF-8 is decoded strictly; invalid sequences and NUL bytes are rejected.
+  CRLF and CR are normalized to LF.
+- The package keeps zero production dependencies and uses only the Node
+  standard library.
+
+### 8.9 Verification and limits
+
+`npm test -w @nuxt-skills/core` exercises the built JavaScript: the fixture
+corpus, every required field, stable codes and details, unsupported YAML
+syntax, duplicate ownership, path attacks, symlinks, encoding and size
+limits, CRLF, determinism and inert hostile content.
+
+Not implemented by this content model: resolving source IDs against
+`sources/registry.toml`, licence policy, snapshots, indexing, ranking, the
+CLI and MCP. They are tracked by their own milestone issues.
+## 9. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
