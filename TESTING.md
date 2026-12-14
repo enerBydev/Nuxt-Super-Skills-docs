@@ -55,7 +55,10 @@ they are never silently skipped.
 
 Known limits, deliberately not covered: external URLs are not fetched,
 Markdown anchors are not validated, and gitlink checks are local (they do not
-confirm that the remote commit is reachable).
+confirm that the remote commit is reachable). The link parser is not a full
+CommonMark implementation: nested brackets in link text and links inside
+four-space-indented list continuations are not guaranteed to be recognised.
+Escaped links and code spans of any backtick length are covered by tests.
 
 The test suite builds a valid fixture in a temporary directory, mutates it
 one defect at a time, and asserts the specific error code. A test that only
