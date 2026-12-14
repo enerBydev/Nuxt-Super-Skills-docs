@@ -5,7 +5,8 @@ for [Nuxt Super Skills](https://github.com/enerBydev/Nuxt-Super-Skills): a
 portable, versioned Nuxt fullstack knowledge pack for AI agents, exposed
 through a CLI and a read-only MCP server.
 
-**Status: M0 (documentation and governance).** The runtime described here is
+**Status: M1 in progress.** M0 documentation and governance are complete; the
+M1 offline knowledge core is in progress. The runtime described here is
 planned; no CLI, MCP server or knowledge snapshot ships yet. Documents state
 what is specified, what is planned, and what has been verified.
 
