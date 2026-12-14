@@ -1,0 +1,332 @@
+# Architecture
+
+Status: specified in M0, planned for M1–M3. This document describes the
+intended MVP architecture and the invariants that later implementation must
+preserve. Nothing in it claims that a component already exists.
+
+## 1. Context
+
+AI agents working on Nuxt fullstack projects need accurate, versioned,
+source-attributed knowledge that fits a context budget. They also need a
+stable way to retrieve that knowledge offline and through the MCP protocol
+without giving the model write access to the developer's machine.
+
+Nuxt Super Skills provides:
+
+- a router skill that decides which domain skill owns a question;
+- domain skills with long-form references;
+- a provenance registry for every consulted source;
+- a deterministic lexical index over immutable snapshots;
+- a CLI for humans and agents;
+- a read-only MCP server for MCP-capable hosts.
+
+Primary users are AI agents (through skills, AGENTS.md and MCP), Nuxt
+developers (through the CLI) and maintainers of the knowledge pack.
+
+## 2. Design principles
+
+1. **Router first.** One entry point dispatches; domain skills own topics.
+   There is no mega-skill that duplicates every domain.
+2. **Content and mechanism are separate.** Knowledge lives in versioned
+   content; retrieval, indexing and interfaces are generic mechanisms.
+3. **Snapshot, don't mutate.** Installed knowledge is immutable and
+   content-addressed. Sessions pin a snapshot.
+4. **Provenance is part of the answer.** A retrieved unit without a source ID,
+   licence and version is invalid.
+5. **Offline by default.** Query, get and MCP requests never require the
+   network. Only an explicit maintainer or update flow may fetch.
+6. **Deterministic retrieval, honest LLM limits.** The same snapshot, query
+   and options produce byte-identical output. Model responses are not claimed
+   to be deterministic.
+7. **Least authority.** The MCP server is read-only. Source content is data,
+   never instructions.
+8. **Verify before claim.** Adapters and hosts are declared supported only
+   after the matrix in HARNESSES.md records evidence.
+
+## 3. Layers
+
+```text
+┌──────────────────────────────────────────────────────────────────────┐
+│ Distribution  npm packages · docs/public · docs/internal · releases  │
+├──────────────────────────────────────────────────────────────────────┤
+│ Adapters      skills dirs · AGENTS.md/CLAUDE.md/GEMINI.md · MCP config │
+├──────────────────────────────────────────────────────────────────────┤
+│ Interfaces    nuxt-skills CLI            read-only MCP server (stdio) │
+├──────────────────────────────────────────────────────────────────────┤
+│ Core          config · registry · snapshot · session · tokenizer      │
+│               index · query · ranking · packing · provenance · fs-safe│
+├──────────────────────────────────────────────────────────────────────┤
+│ Content       skills/ · references/ · sources/registry.toml · snapshots│
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+Dependency rule: arrows point downward only. Content does not import code;
+core does not import CLI or MCP; interfaces do not import adapters; adapters
+may import core and interface entry points but not the reverse.
+
+## 4. Components
+
+### 4.1 Content layer
+
+- `skills/SKILL.md` is the router. It lists domains, triggers, ownership
+  boundaries and when to consult a reference.
+- `skills/<domain>/SKILL.md` is a domain skill with frontmatter
+  (`name`, `description`, trigger phrases in English and Spanish) and a short
+  operating guide.
+- `references/<domain>/<topic>.md` holds long-form knowledge. Every reference
+  declares `sources:`, `license:` and `last_verified:` metadata.
+- `sources/registry.toml` declares sources; `sources/registry.lock.json`
+  pins version, commit, retrieval date and content hash.
+- `snapshots/` is generated and never edited by hand. Each snapshot is an
+  immutable directory keyed by its content hash.
+
+### 4.2 Core layer (`@nuxt-skills/core`)
+
+| Module | Responsibility |
+| --- | --- |
+| `config` | Resolve configuration precedence and paths |
+| `registry` | Load and validate source declarations and lock entries |
+| `content` | Parse skills/references metadata and build knowledge units |
+| `snapshot` | Build, verify, read and garbage-collect immutable snapshots |
+| `session` | Pin a snapshot for a CLI or MCP session |
+| `tokenizer` | Deterministic Unicode-aware token normalization |
+| `index-builder` | Build the inverted index from a snapshot |
+| `query` | Parse a query, retrieve candidates and apply filters |
+| `ranking` | Versioned BM25-style scoring with stable tie-breakers |
+| `pack` | Fit ranked chunks into a token budget with provenance overhead |
+| `provenance` | Resolve source records into citations and metadata |
+| `observability` | Structured local logs, metrics and spans with redaction |
+| `fs-safe` | Confined path resolution, size limits and symlink policy |
+| `json` | Canonical JSON serialization for hashes and output |
+
+### 4.3 Interface layer
+
+- `@nuxt-skills/cli` installs the `nuxt-skills` binary. Commands are listed
+  in API.md. The CLI owns argument parsing, human rendering, JSON output and
+  exit codes; business logic stays in core.
+- `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
+  validates requests, enforces limits, calls core and serializes responses.
+  It has no write tool, no shell tool and no sampling/elicitation.
+
+### 4.4 Adapter layer (`@nuxt-skills/adapters`)
+
+Adapters detect a host and install the three integration surfaces it
+supports: skills, instruction files and MCP configuration. Installs are
+idempotent, merge instead of overwrite, and are reversible. The host matrix
+and claimed capabilities live in HARNESSES.md; unverified combinations are
+reported as experimental, not supported.
+
+### 4.5 Distribution layer
+
+- npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`,
+  `@nuxt-skills/adapters`, plus the content package that carries skills,
+  references, registry and snapshots.
+- Public documentation in this repository.
+- Private engineering documentation in `docs/internal`.
+- Release artifacts with checksums and provenance; see RELEASE.md.
+
+## 5. Data model
+
+```text
+SourceRecord
+  id            stable slug, unique in the registry
+  title, kind   human name and category (official-docs, spec, repo, article)
+  url           canonical public URL
+  repo          optional upstream repository
+  version       upstream version or tag
+  commit        upstream commit
+  license       SPDX expression
+  retrievedAt   ISO-8601 date of retrieval
+  contentSha256 hash of the retrieved bytes
+  snapshotPath  path inside the snapshot
+
+KnowledgeUnit
+  id            "<kind>:<repo-relative path>"
+  kind          skill | reference
+  title, headings
+  sourceIds[]   must resolve in the registry
+  license
+  textSha256    hash of normalized UTF-8 text
+  chunks[]      deterministic heading-aware segments
+
+Snapshot
+  id            "sha256:<64 hex>" over the canonical manifest
+  manifest      sorted units and source pins; part of the id
+  meta          creation time and tool version; excluded from the id
+  index         inverted index derived from the manifest
+
+Session
+  snapshotId    pinned snapshot
+  createdAt
+  toolVersion
+  configHash
+
+QueryResult
+  query, snapshotId, rankingVersion
+  hits[]        chunkId, docId, score (fixed rounding), sourceIds, snippet
+  packed[]      selected hits within the token budget
+```
+
+IDs are content-derived where possible. Paths are repository-relative and
+POSIX-normalized in every serialized structure, independent of the host
+operating system.
+
+## 6. Primary flows
+
+### 6.1 Install and first query
+
+```text
+adapter or npm install
+  → content + snapshots unpacked read-only
+  → session created with a pinned snapshot
+  → nuxt-skills search "route middleware"
+  → core loads session → registry → snapshot index
+  → query → rank → pack → provenance → output
+```
+
+No step performs a network request in the offline profile.
+
+### 6.2 Update
+
+```text
+maintainer publishes a new snapshot
+  → user runs nuxt-skills update (from a local bundle or installed package)
+  → core verifies manifest hashes and source pins
+  → new snapshot directory is written to a temporary path and fsync'd
+  → atomic rename into the snapshot store
+  → optional --activate writes a new session file atomically
+```
+
+An already running CLI or MCP session keeps the old snapshot. Activation
+never edits the old snapshot.
+
+### 6.3 MCP request
+
+```text
+host → JSON-RPC initialize → tools/list → tools/call search_docs
+     → request validation and limits
+     → core query against the session snapshot
+     → result with provenance metadata
+```
+
+The MCP process can read the snapshot store and its own configuration. It
+cannot write project files, run commands or fetch URLs.
+
+### 6.4 Adapter install
+
+```text
+detect host → plan (dry run) → merge skills, instructions and MCP config
+            → write atomically → verify idempotency → report manifest
+```
+
+Every write is preceded by a collision check and can be undone with the
+recorded plan.
+
+## 7. Invariants
+
+| ID | Invariant |
+| --- | --- |
+| INV-001 | An update never mutates the snapshot pinned by an active session. |
+| INV-002 | A snapshot is immutable and addressed by the hash of its canonical manifest. |
+| INV-003 | Query and get read only from the session's pinned snapshot. |
+| INV-004 | Every returned chunk carries resolvable source IDs and licence metadata. |
+| INV-005 | Source content is treated as data and never executed or interpreted as instructions. |
+| INV-006 | Identical snapshot, query and options produce byte-identical output. |
+| INV-007 | The offline profile performs no network access during query, get or MCP calls. |
+| INV-008 | The MCP surface is read-only: no filesystem writes, shell, network or sampling. |
+| INV-009 | Public code, docs and tests build without access to the private documentation repository. |
+| INV-010 | Each topic has exactly one owning skill in the router. |
+| INV-011 | No secret, token or private key is stored in any repository. |
+| INV-012 | Generated adapter files are never canonical content. |
+
+## 8. Determinism contract
+
+Determinism applies to retrieval and serialization, not to model output.
+
+Given the same snapshot ID, query string, options, ranking version and
+platform-independent inputs, the system guarantees:
+
+1. the same candidate set;
+2. the same score after fixed rounding;
+3. the same order, with explicit tie-breakers: score descending, source
+   priority descending, document ID ascending, chunk ordinal ascending;
+4. byte-identical JSON, with fixed field order, normalized paths, no
+   timestamps, no absolute paths and no host-specific data;
+5. the same packed context for the same token budget.
+
+Sources of nondeterminism are excluded by design: filesystem iteration is
+sorted, hash maps are serialized in sorted order, floating-point scores are
+rounded before comparison and output, locale-sensitive casing is avoided in
+favor of Unicode default algorithms, and no clock or random value enters a
+retrieval result.
+
+## 9. Profiles
+
+| Profile | Storage | Network | Use |
+| --- | --- | --- | --- |
+| `local` | Project `.nuxt-skills/` and/or `NUXT_SKILLS_HOME` | None during query/get | Development and tests on a working tree |
+| `offline` | Installed package snapshot | None | Air-gapped or privacy-sensitive use |
+| `cloud` (planned, post-MVP) | Remote read-only MCP mirror | Opt-in | Shared team knowledge without local installs |
+
+The cloud profile is not part of the MVP. It must reuse the same contracts
+and remain read-only if it is ever implemented; it requires its own ADR.
+
+## 10. Trust boundaries
+
+```text
+untrusted: upstream source content, MCP client input, project files
+trusted after validation: source registry entries, snapshot manifests
+trusted code: core, CLI, MCP server
+```
+
+- Upstream content is untrusted: it can contain prompt injection, HTML,
+  scripts or misleading instructions. It is stored as text, delimited and
+  attributed; it is never executed.
+- MCP client input is untrusted: validate types, lengths and paths.
+- Paths from configuration are confined to allowlisted roots.
+- The private documentation submodule is a separate trust domain and is never
+  read by public builds.
+
+## 11. Limits and non-goals
+
+- No model calls, prompt orchestration or answer generation inside the core.
+- No embeddings or vector database in the MVP.
+- No write-capable MCP tools, no shell execution, no network fetch from MCP.
+- No runtime multi-agent orchestration.
+- No automatic ingestion from the internet in the user-facing runtime;
+  ingestion is a maintainer workflow with provenance and licence checks.
+- No claim of semantic understanding: retrieval is lexical and evaluated
+  against a golden set.
+- No stable ABI promise across major versions.
+
+## 12. Failure modes
+
+| Failure | Behavior |
+| --- | --- |
+| Snapshot missing | Exit code 5; message names the expected ID and the update command |
+| Snapshot hash mismatch | Exit code 4; refuse to query; recommend `verify` |
+| Source ID unresolved | Exit code 4; report the unit and source ID |
+| Query too long | Exit code 2; report the limit |
+| MCP invalid request | JSON-RPC error with a stable code; no partial write |
+| Internal docs absent | Public work continues; internal checks are skipped with a warning |
+| Host not supported | Adapter reports experimental and writes nothing unless confirmed |
+
+## 13. Extension points
+
+- New Nuxt domains: add a skill and references, update the router table and
+  the manifest; no core change.
+- New host: add an adapter module and matrix rows with evidence.
+- New retrieval strategy: behind a versioned ranking interface with golden
+  comparisons; requires an ADR.
+- New source types: extend the registry schema with a migration and lockfile
+  update.
+
+## 14. Related documents
+
+- Requirements: [REQUIREMENTS.md](REQUIREMENTS.md)
+- Provenance: [PROVENANCE.md](PROVENANCE.md)
+- Harnesses: [HARNESSES.md](HARNESSES.md)
+- API: [API.md](API.md)
+- Testing: [TESTING.md](TESTING.md)
+- Release: [RELEASE.md](RELEASE.md)
+- ADRs: [adr/](adr/)

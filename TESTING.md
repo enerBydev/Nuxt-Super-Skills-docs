@@ -1,0 +1,194 @@
+# Testing
+
+Status: M0 implements the documentation audit and its tests in the main
+repository. Runtime test suites are planned for M1–M4.
+
+## 1. Principles
+
+1. **Evidence over assertion.** A requirement is covered by a test that can
+   fail, not by a document claiming it works.
+2. **Determinism is tested, not assumed.** Every nondeterministic input is
+   controlled or excluded.
+3. **Offline by default.** The suite never needs the network; network access
+   is an explicit, separately marked integration test.
+4. **Fixtures are lawful.** Synthetic content or short licensed excerpts with
+   provenance; never a full copyrighted documentation dump.
+5. **Failures are diagnosable.** Every assertion reports input, expected,
+   actual and the snapshot or fixture ID.
+6. **No silent skips.** A skipped test prints why and is tracked.
+
+## 2. Test pyramid
+
+| Layer | What it proves | Speed | Runs |
+| --- | --- | --- | --- |
+| Documentation audit | Manifests, links, IDs, placeholders, submodule mapping | Fast | Every change |
+| Unit | Pure core functions: tokenizer, ranking, packing, hashing, path safety | Fast | Every change |
+| Integration | CLI/MCP with a real temporary snapshot store | Medium | Every change |
+| Contract | CLI JSON schemas, MCP tool/resource schemas, registry schema | Medium | Every change |
+| Determinism | Byte-identical output across environments and repetitions | Medium | Every change |
+| Security | Traversal, symlinks, malicious content, oversized input, secrets | Medium | Every change |
+| Host end-to-end | Adapter installs and MCP handshake in a real or faithfully simulated host | Slow | Release candidate |
+| Performance | p95 latency, index build time, memory | Slow | Release candidate |
+
+## 3. Documentation audit (M0, implemented)
+
+Command: `npm run docs:audit` from the main worktree. Tests:
+`npm test`.
+
+The audit validates:
+
+- every file in each repository appears in its `FILE-MANIFEST.md`, and every
+  manifest entry exists;
+- every relative Markdown link resolves;
+- every document in each docs repository is reachable from its README;
+- requirement IDs are unique and every reference resolves;
+- ADR IDs are unique and match their filenames;
+- issue IDs are unique, every issue has the required fields and dependencies
+  resolve;
+- no pending-work markers appear in documentation prose;
+- `.gitmodules` maps `docs/public` and `docs/internal` to the expected URLs
+  and the main repository records both gitlinks;
+- high-confidence secret patterns do not appear in tracked files.
+
+The test suite builds a valid fixture in a temporary directory, mutates it
+one defect at a time, and asserts the specific error code. A test that only
+checks "exit 0" is not enough.
+
+## 4. Unit tests
+
+Planned per package:
+
+- `core`: content parsing, registry validation, snapshot hashing, session
+  pinning, tokenizer, ranking, packing, provenance, path confinement.
+- `cli`: argument parsing, exit-code mapping, output rendering.
+- `mcp`: request validation, tool handlers, resource lookup, limits.
+- `adapters`: detection, merge, idempotency, uninstall.
+
+Properties worth testing with generated cases:
+
+- packing never exceeds the budget;
+- ranking order is a total order (ties resolved);
+- canonical JSON of equal objects is identical regardless of insertion order;
+- a path that escapes the root is always rejected;
+- hashing is stable across line-ending inputs after normalization.
+
+## 5. Integration tests
+
+Each test creates an isolated temporary home and project:
+
+```text
+tmp/
+├── home/            NUXT_SKILLS_HOME
+├── project/         config + .nuxt-skills session
+└── fixture-snapshot/ immutable snapshot built from fixture content
+```
+
+The suite runs the real CLI entry point and a real MCP client over stdio,
+not mocks of the protocol. File system effects are asserted (no writes outside
+the temp tree, atomic rename, idempotent install).
+
+## 6. Contract tests
+
+- CLI: every command with `--json` validates against a JSON Schema kept with
+  the API documentation; field order and absence of host-specific values are
+  asserted.
+- MCP: `initialize`, `tools/list`, each `tools/call`, `resources/list` and
+  `resources/read` validate against the protocol schema and the project's
+  tool schemas.
+- Registry: declarations and lock entries validate against one schema with
+  explicit required fields.
+- Snapshot: manifest schema version, sorted entries, hash format.
+
+## 7. End-to-end tests
+
+Scenarios:
+
+1. Fresh install → init → search → get → verify.
+2. Update → old session keeps old content → new process sees new content.
+3. Adapter install → host config merged → MCP handshake → uninstall restores.
+4. Corrupted snapshot → verify fails → query refuses → rollback works.
+5. Public-only checkout → tests and public docs work without internal docs.
+
+Host tests are labeled by capability level (L1–L3, see HARNESSES.md) and
+record host name, version and transcript. A host that cannot run in CI is
+verified manually with the same script and its evidence stored internally.
+
+## 8. Determinism tests
+
+Method:
+
+- Run the same query three times in one process and in three processes.
+- Vary `TZ` (UTC, America/Los_Angeles), `LANG`/`LC_ALL` (C, es_ES.UTF-8) and
+  file creation order.
+- Compare raw bytes, not parsed objects.
+- Include `search`, `get`, packed output and MCP tool responses.
+- Assert that scores are rounded and ordering tie-breakers are applied.
+
+Non-goal: determinism of any LLM answer generated by a host. The contract
+ends at the retrieved context.
+
+## 9. Security tests
+
+| Threat | Test |
+| --- | --- |
+| Path traversal | `../../etc/passwd`, encoded separators, Windows drive paths, UNC paths |
+| Symlink escape | Symlink in snapshot points outside root; resolution rejects |
+| Malicious content | Injected instructions, script tags, huge lines, NUL bytes |
+| Oversized input | Query, request body, resource and archive limits |
+| Secret leakage | Fixture with fake token patterns is detected by the scanner and redacted in logs |
+| MCP abuse | Unknown tool, wrong types, concurrent flood, timeout |
+| Update tampering | Modified manifest, unit, source pin and extra file are rejected |
+
+Fake secrets are constructed at test time and never resemble a live credential.
+
+## 10. Fixtures
+
+- Synthetic Nuxt/Vue examples written for this project.
+- Short excerpts from permissively licensed sources with source ID, URL,
+  licence and hash.
+- Malicious-content fixtures kept inert (text only).
+- Golden outputs are versioned and updated only with a reviewed diff.
+
+Fixture manifest entries live with the fixtures and are validated by the same
+provenance rules as shipped content.
+
+## 11. Coverage and quality gates
+
+No numeric coverage or performance threshold is asserted before a baseline is
+measured. The policy is:
+
+1. Record a baseline on a clean commit with the full suite.
+2. Set the initial gate from the measured baseline, rounded conservatively.
+3. Ratchet upward only after three consecutive green runs at the new level.
+4. Never lower a gate without a recorded decision and a replacement date.
+5. Determinism, security and secret checks have zero tolerance and are never
+   waived.
+
+The detailed gate table lives in the internal quality-gates document; public
+release notes summarize what passed.
+
+## 12. Commands (planned)
+
+```bash
+npm test                              # unit + integration + contract
+npm run docs:audit                    # documentation audit (implemented in M0)
+npm run test:determinism
+npm run test:security
+npm run test:coverage
+npm run test:e2e
+npm run test:host -- --host opencode
+npm run bench
+```
+
+## 13. Flaky tests
+
+A flaky test is a defect. It is quarantined with an owner and an issue within
+one working day, never silently retried in CI. Quarantine expires; an expired
+quarantine fails the build.
+
+## 14. Related documents
+
+- [ARCHITECTURE.md](ARCHITECTURE.md)
+- [REQUIREMENTS.md](REQUIREMENTS.md)
+- [OBSERVABILITY.md](OBSERVABILITY.md)
+- [ADR-0004](adr/0004-deterministic-lexical-retrieval.md)
