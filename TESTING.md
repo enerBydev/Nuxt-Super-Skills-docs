@@ -1,8 +1,9 @@
 # Testing
 
-Status: M0 implements the documentation audit and its tests in the main
-repository, and the `docs` GitHub Actions workflow runs them on Node 22.
-Runtime test suites are planned for M1–M4.
+Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and the
+first behavioral test of `@nuxt-skills/core`. The M0 documentation audit and its
+tests remain in the main repository, and the `docs` GitHub Actions workflow runs
+everything on Node 22. Runtime test suites are planned for M1–M4.
 
 ## 1. Principles
 
@@ -65,7 +66,7 @@ The test suite builds a valid fixture in a temporary directory, mutates it
 one defect at a time, and asserts the specific error code. A test that only
 checks "exit 0" is not enough.
 
-### CI execution (M0)
+### CI execution (M0–M1)
 
 `.github/workflows/docs.yml` runs the audit on every pull request and push to
 `main` and `develop`, and on demand. The workflow and its required check are
@@ -75,24 +76,26 @@ both named `docs`.
   SHA.
 - Submodules: only `docs/public` is initialized, over HTTPS. `docs/internal`
   is never cloned, and the workflow asserts that its `README.md` is absent.
-- Commands: `npm test` and `npm run docs:audit:public`. No `npm install` runs
-  at M0 because the toolchain has no dependencies.
+- Commands: `npm ci`, `npm run build`, `npm test`, `npm run typecheck`,
+  `npm run lint` and `npm run docs:audit:public`. The workspace has pinned
+  development dependencies (TypeScript, ESLint) and zero runtime dependencies;
+  `npm ci` installs only from the committed lockfile.
 - Permissions: `contents: read` only; checkout does not persist credentials.
 
 In this public-only environment `npm test` skips exactly one test: the
 integration test that requires `docs/internal`. The skip is intentional and
 reported, not silent.
 
-Later CI stages (M1 onward) add type checking, unit, contract, determinism,
-security and host-matrix jobs. They do not change the rule that the public
-workflow never reads the private documentation.
+Later CI stages add determinism, security and host-matrix jobs. They do not
+change the rule that the public workflow never reads the private documentation.
 
 ## 4. Unit tests
 
-Planned per package:
+Per package:
 
-- `core`: content parsing, registry validation, snapshot hashing, session
-  pinning, tokenizer, ranking, packing, provenance, path confinement.
+- `core`: the schema/version contract is implemented in M1. Content parsing,
+  registry validation, snapshot hashing, session pinning, tokenizer, ranking,
+  packing, provenance and path confinement are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
@@ -202,10 +205,14 @@ release notes summarize what passed.
 
 ## 12. Commands
 
-Implemented in M0:
+Implemented in M0–M1:
 
 ```bash
-npm test                              # documentation audit tests
+npm ci                                # locked development toolchain
+npm run build                         # build @nuxt-skills/core
+npm test                              # build, then documentation and core tests
+npm run typecheck                     # strict TypeScript check
+npm run lint                          # ESLint flat config
 npm run docs:audit                    # documentation audit
 npm run docs:audit:public             # public-only audit used by CI
 npm run docs:audit:strict             # requires docs/internal
