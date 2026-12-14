@@ -160,7 +160,21 @@ Reports Node version, config paths, snapshot store, pinned snapshot,
 submodule presence (public/private), index availability and writable paths.
 It never repairs automatically; it prints the exact command to run.
 
-### 4.10 `mcp`
+### 4.10 `adapter`
+
+```text
+nuxt-skills adapter detect [--json]
+nuxt-skills adapter plan <host> [--json]
+nuxt-skills adapter install <host> [--dry-run] [--force] [--json]
+nuxt-skills adapter uninstall <host> [--json]
+```
+
+Detects a host without writing, prints the planned paths and diffs, then
+merges skills, instruction blocks and MCP configuration idempotently. An
+unmanaged collision is refused unless `--force` is explicit. Uninstall
+restores the recorded original content.
+
+### 4.11 `mcp`
 
 ```text
 nuxt-skills mcp [--read-only]

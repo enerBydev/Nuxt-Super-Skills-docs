@@ -33,7 +33,9 @@ Rules:
 - `staging` is never long-lived and never a second integration branch. It
   exists only to validate a release candidate and is deleted after promotion
   or rejection.
-- Docs repositories follow the same model; their PRs merge before the main
+- The documentation repositories are `main`-only: an issue branch opens a PR
+  directly against `main`. They have no `develop` or `staging`; that topology
+  belongs to the principal repository. Their PRs merge before the main
   repository updates the submodule gitlinks.
 
 ## 3. Release flow

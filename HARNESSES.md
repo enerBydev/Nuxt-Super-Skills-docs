@@ -75,7 +75,7 @@ matrix records the level, host version and evidence link.
 ## 5. Host matrix
 
 Every row starts unverified. "Surface" entries are hypotheses to confirm in
-`ISS-M3-007` and `ISS-M3-008`, not promises.
+the M3 host-verification work, not promises.
 
 | Host | Instruction surface | Skills surface | MCP transport | Level | Evidence |
 | --- | --- | --- | --- | --- | --- |
@@ -121,8 +121,8 @@ The adapter must:
 5. record an install manifest for uninstall;
 6. never write outside the host's declared configuration root.
 
-These commands are planned; the final CLI surface is fixed in API.md when M2
-closes.
+These commands are planned; the final CLI surface is fixed in API.md and
+implemented with the adapter work in M3.
 
 ## 8. Related documents
 

@@ -50,6 +50,13 @@ The audit validates:
   and the main repository records both gitlinks;
 - high-confidence secret patterns do not appear in tracked files.
 
+Inputs larger than the audit's bounded size limit fail with `FILE_TOO_LARGE`;
+they are never silently skipped.
+
+Known limits, deliberately not covered: external URLs are not fetched,
+Markdown anchors are not validated, and gitlink checks are local (they do not
+confirm that the remote commit is reachable).
+
 The test suite builds a valid fixture in a temporary directory, mutates it
 one defect at a time, and asserts the specific error code. A test that only
 checks "exit 0" is not enough.

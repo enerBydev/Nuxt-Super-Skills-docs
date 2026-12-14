@@ -15,7 +15,7 @@ The project needs a stable production line, an integration line and a place to v
 - `develop`: integration, protected, PR only.
 - `staging`: created on demand from a release candidate, used for QA and host smoke tests, deleted after promotion or rejection.
 - Every issue has its own branch, worktree and PR against `develop`.
-- Docs repositories use the same model; their changes merge before main-repo gitlinks are updated.
+- Documentation repositories are `main`-only (issue branch → PR → `main`); they do not use `develop` or `staging`. Their changes merge before main-repo gitlinks are updated.
 
 ## Alternatives considered
 

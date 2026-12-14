@@ -16,7 +16,7 @@ files are tracked in the internal file plan and issue catalog.
 | --- | --- | --- | --- |
 | REQ-F-001 | A router skill dispatches to domain skills, and each topic has exactly one owning skill. | Router fixture with overlapping trigger phrases resolves to one owner; ownership table has no duplicate topic. | M1 |
 | REQ-F-002 | Skill content is versioned and shipped as an immutable release artifact. | Release tarball contains a version and snapshot ID; reinstalling the same version yields the same snapshot hash. | M4 |
-| REQ-F-003 | The CLI exposes `init`, `list`, `search`, `get`, `source`, `snapshot`, `update`, `verify`, `doctor` and `mcp`. | CLI contract test runs every command with `--help` and at least one functional path. | M2 |
+| REQ-F-003 | The CLI exposes `init`, `list`, `search`, `get`, `source`, `snapshot`, `update`, `verify`, `doctor`, `mcp` and `adapter`. | CLI contract test runs every command with `--help` and at least one functional path. | M3 |
 | REQ-F-004 | The MCP server exposes documentary read-only tools and resources over stdio. | MCP protocol test performs initialize, tools/list, tools/call and resources/read; no write-capable tool is listed. | M3 |
 | REQ-F-005 | Retrieval is deterministic lexical search with stable ordering and explicit tie-breakers. | Same snapshot and query repeated across TZ, LANG and directory order produce byte-identical JSON. | M1 |
 | REQ-F-006 | A session pins a snapshot, and an update never changes the content of an active session. | Long-running reader keeps returning old content while `update --activate` installs a new snapshot; new process sees the new one. | M2 |
@@ -54,7 +54,7 @@ files are tracked in the internal file plan and issue catalog.
 | REQ-NF-013 | A documentation audit validates manifests, local links, unique requirement/ADR/issue IDs, placeholder absence and submodule mapping. | `npm run docs:audit` plus tests that mutate a valid fixture and assert each error code. | M0 |
 | REQ-NF-014 | Every redistributed source has a recorded licence and required attribution. | Licence policy check over the registry; unknown licences block the snapshot; attribution appears in output. | M1 |
 | REQ-NF-015 | Observability is specified and tested: structured logs, metrics, traces and artifacts have schemas. | Schema tests for each signal; a CLI/MCP run writes valid local artifacts. | M4 |
-| REQ-NF-016 | Work follows one issue, one branch, one worktree and one PR, with an independent developer/evaluator loop. | Branch and PR evidence in docs/internal; no direct commit to `main` or `develop`. | M0 |
+| REQ-NF-016 | Work follows one issue, one branch, one worktree and one PR, with an independent developer/evaluator loop. | Maintainer-side branch and PR evidence (non-public); no direct commit to `main` or `develop`. | M0 |
 | REQ-NF-017 | Public APIs and output schemas follow SemVer; breaking changes require a major version and a migration note. | API schema diff check in CI; changelog entry required for every public change. | M4 |
 | REQ-NF-018 | The system degrades gracefully when optional internal documentation is absent. | Public-only audit passes with a warning; no test requires `docs/internal`. | M0 |
 | REQ-NF-019 | Sessions are isolated: no hidden mutable global state leaks across queries or clients. | Concurrency test runs interleaved queries with different pinned snapshots and compares each result to its isolated baseline. | M3 |
@@ -66,5 +66,6 @@ files are tracked in the internal file plan and issue catalog.
 - Every internal catalog issue names the requirements it closes.
 - A requirement changes only by editing this table and recording the change
   in the internal decision log; IDs are never renumbered.
-- Verification evidence lives in `docs/internal/EVALUATION-LOG.md` and in CI
-  artifacts, not in this repository.
+- Verification evidence is kept by maintainers in non-public evaluation
+  records and in CI artifacts; it is not part of the public documentation
+  build.
