@@ -28,7 +28,19 @@ staging     temporary branch or environment, created on demand, deleted after pr
 
 Rules:
 
-- No direct push to `main` or `develop`.
+- No direct push, force-push or deletion of `main` or `develop`. Both
+  branches require a pull request and the `docs` check, with the branch
+  updated to its base, conversations resolved and linear history. Linear
+  history means squash or rebase merges; merge commits are rejected.
+- Administrators do not bypass these rules. The settings are repository
+  configuration, not a file: the maintainer applies them and records the
+  evidence, so this document describes the required settings rather than
+  claiming they are already active.
+- `CODEOWNERS` declares the default owner. With a single GitHub identity,
+  GitHub cannot enforce an independent approval, so the developer/evaluator
+  review remains procedural and its evidence is kept in the internal
+  evaluation log. No required approval count is configured because it would
+  make every self-authored PR unmergeable.
 - Each issue has its own branch, worktree and PR.
 - `staging` is never long-lived and never a second integration branch. It
   exists only to validate a release candidate and is deleted after promotion
