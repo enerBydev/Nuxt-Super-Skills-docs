@@ -1,7 +1,8 @@
 # Testing
 
 Status: M0 implements the documentation audit and its tests in the main
-repository. Runtime test suites are planned for M1–M4.
+repository, and the `docs` GitHub Actions workflow runs them on Node 22.
+Runtime test suites are planned for M1–M4.
 
 ## 1. Principles
 
@@ -63,6 +64,28 @@ Escaped links and code spans of any backtick length are covered by tests.
 The test suite builds a valid fixture in a temporary directory, mutates it
 one defect at a time, and asserts the specific error code. A test that only
 checks "exit 0" is not enough.
+
+### CI execution (M0)
+
+`.github/workflows/docs.yml` runs the audit on every pull request and push to
+`main` and `develop`, and on demand. The workflow and its required check are
+both named `docs`.
+
+- Runner: Ubuntu with Node.js 22 from `actions/setup-node`, pinned by commit
+  SHA.
+- Submodules: only `docs/public` is initialized, over HTTPS. `docs/internal`
+  is never cloned, and the workflow asserts that its `README.md` is absent.
+- Commands: `npm test` and `npm run docs:audit:public`. No `npm install` runs
+  at M0 because the toolchain has no dependencies.
+- Permissions: `contents: read` only; checkout does not persist credentials.
+
+In this public-only environment `npm test` skips exactly one test: the
+integration test that requires `docs/internal`. The skip is intentional and
+reported, not silent.
+
+Later CI stages (M1 onward) add type checking, unit, contract, determinism,
+security and host-matrix jobs. They do not change the rule that the public
+workflow never reads the private documentation.
 
 ## 4. Unit tests
 
@@ -177,11 +200,20 @@ measured. The policy is:
 The detailed gate table lives in the internal quality-gates document; public
 release notes summarize what passed.
 
-## 12. Commands (planned)
+## 12. Commands
+
+Implemented in M0:
 
 ```bash
-npm test                              # unit + integration + contract
-npm run docs:audit                    # documentation audit (implemented in M0)
+npm test                              # documentation audit tests
+npm run docs:audit                    # documentation audit
+npm run docs:audit:public             # public-only audit used by CI
+npm run docs:audit:strict             # requires docs/internal
+```
+
+Planned with the runtime (M1–M5):
+
+```bash
 npm run test:determinism
 npm run test:security
 npm run test:coverage
