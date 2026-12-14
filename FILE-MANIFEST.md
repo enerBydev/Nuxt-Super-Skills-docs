@@ -1,0 +1,31 @@
+# File manifest
+
+Every tracked file in this repository, with its purpose and how it is verified.
+The documentation audit (`node scripts/audit-docs.mjs` from the main worktree)
+fails if a file is missing here or an entry does not exist.
+
+| Path | Purpose | Verification |
+| --- | --- | --- |
+| `LICENSE` | CC-BY-4.0 licence for the documentation | Reviewed by maintainers; referenced from README.md |
+| `README.md` | Entry point and index for every public document and ADR | Documentation audit: link and reachability check |
+| `ARCHITECTURE.md` | System layers, data model, flows, invariants, profiles and boundaries | Reviewed against ADRs; audit link check |
+| `REQUIREMENTS.md` | Functional and non-functional requirements with verification and phase | Audit: unique `REQ-*` IDs and resolvable references |
+| `PROVENANCE.md` | Source records, hashing, licence policy and untrusted-content model | Reviewed against ADR-0010; audit link check |
+| `HARNESSES.md` | Skills/AGENTS.md/adapter strategy and host capability matrix | Reviewed against ADR-0011; matrix evidence rule checked in evaluation |
+| `API.md` | Planned CLI and MCP contracts, schemas, limits and exit codes | Contract tests when M2/M3 land; audit link check now |
+| `TESTING.md` | Test pyramid, determinism, security, host and fixture methodology | Reviewed against the internal quality gates; audit link check |
+| `OBSERVABILITY.md` | Signals, schemas, metric and span catalogs, privacy rules | Schema tests when M4 lands; audit link check now |
+| `RELEASE.md` | Branch topology, staging, promotion, artifacts and rollback | Reviewed against ADR-0007; release checklist exercised in M4 |
+| `FILE-MANIFEST.md` | This inventory | Documentation audit: every file listed exactly once |
+| `adr/0001-router-and-domain-skills.md` | ADR: router plus domain skills | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0002-shared-ts-core-for-cli-and-mcp.md` | ADR: shared TypeScript core | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0003-immutable-snapshots-and-session-pinning.md` | ADR: immutable snapshots and session pinning | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0004-deterministic-lexical-retrieval.md` | ADR: deterministic lexical retrieval | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0005-read-only-mcp-mvp.md` | ADR: read-only MCP in the MVP | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0006-docs-federation-with-submodules.md` | ADR: public/private docs federation | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0007-branch-model-main-develop-staging.md` | ADR: branch model and ephemeral staging | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0008-two-agent-dev-eval-loop.md` | ADR: developer/evaluator loop | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0009-node-stdlib-first-minimal-dependencies.md` | ADR: standard library first | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0010-provenance-and-untrusted-content.md` | ADR: provenance and untrusted content | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0011-adapter-capability-matrix.md` | ADR: adapter capability claims | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0012-offline-first-profiles.md` | ADR: offline-first profiles | Audit: unique ADR ID, filename match, linked from README |
