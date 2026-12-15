@@ -301,7 +301,10 @@ Supported syntax:
   quotes without escapes;
 - block lists with exactly two spaces of indentation and `- ` before each
   item;
-- full-line comments. A `#` anywhere else is literal text, not a comment.
+- full-line comments. A `#` anywhere else is literal text, not a comment;
+- quoted scalars taken literally. The semantic fields `description`,
+  `triggers`, `title` and `license` reject whitespace-only values and
+  values with leading or trailing whitespace.
 
 Rejected explicitly with `UNSUPPORTED_SYNTAX`, `FRONTMATTER_INVALID`,
 `DUPLICATE_KEY` or `FORBIDDEN_KEY`: flow collections (`[...]`, `{...}`),
@@ -331,7 +334,7 @@ Reference fields:
 | `title` | no | Non-empty title, at most 200 characters |
 | `sources` | yes | Non-empty block list of unique lowercase source IDs |
 | `license` | yes | SPDX-shaped licence expression |
-| `last_verified` | yes | Real ISO-8601 calendar date (`YYYY-MM-DD`) |
+| `last_verified` | yes | Real ISO-8601 calendar date (`YYYY-MM-DD`) from 2000-01-01 through 9999-12-31 |
 
 `sources` are registry IDs, not URLs or titles. Licence policy (which
 expressions are allowed) and source resolution against a registry belong to
@@ -358,7 +361,7 @@ same structure.
 | Limit | Value |
 | --- | --- |
 | Document | 256 KiB |
-| Frontmatter | 16 KiB and 128 lines |
+| Frontmatter | 16 KiB and 128 content lines (the `---` delimiters are not counted) |
 | Scalar | 4096 characters |
 | List items per field | 64 |
 | Skill name / description | 64 / 1024 characters |
@@ -415,6 +418,9 @@ corpus root, absolute paths or a stack trace.
 - Filesystem loading is confined to the corpus root. Traversal, absolute
   paths, Windows separators, NUL bytes, control characters and symbolic
   links (file or directory) are rejected.
+- Entries outside the documented layout are classified as `UNEXPECTED_ENTRY`
+  before any path is resolved; a symlink that uses a valid layout name is
+  classified as `SYMLINK_NOT_ALLOWED`.
 - UTF-8 is decoded strictly; invalid sequences and NUL bytes are rejected.
   CRLF and CR are normalized to LF.
 - The package keeps zero production dependencies and uses only the Node

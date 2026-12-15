@@ -95,9 +95,10 @@ change the rule that the public workflow never reads the private documentation.
 
 Per package:
 
-- `core`: the schema/version contract is implemented in M1. Content parsing,
-  registry validation, snapshot hashing, session pinning, tokenizer, ranking,
-  packing, provenance and path confinement are planned.
+- `core`: the schema/version contract and the content model (parsing,
+  stable errors, single-owner validation and path-confined corpus loading)
+  are implemented in M1. Registry validation, snapshot hashing, session
+  pinning, tokenizer, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
