@@ -3,8 +3,9 @@
 Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and
 the behavioral tests of `@nuxt-skills/core`: the schema/version contract, the
 content model for skills and references, the source registry and lockfile
-with SHA-256 hashing and locked-content verification, and the immutable
-snapshot store with canonical JSON, atomic staging and full verification.
+with SHA-256 hashing and locked-content verification, the immutable
+snapshot store with canonical JSON, atomic staging and full verification,
+and configuration resolution with project-local session pinning.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -105,9 +106,13 @@ Per package:
   URL policy, path confinement and locked content verification) and the
   snapshot store (canonical JSON, content-addressed manifest identity,
   insertion-order invariance, `meta.json` independence, atomic staging,
-  concurrent builders, unit and provenance verification, path attacks) are
-  implemented in M1. Session pinning, tokenizer, ranking, packing and
-  provenance are planned.
+  concurrent builders, unit and provenance verification, path attacks) and
+  configuration/session pinning (precedence layers and overrides, environment
+  isolation, strict TOML subset, unsafe paths, symlinked config/session/store,
+  verified pinning, corrupt-session fail-closed, unavailable snapshots,
+  immutable loaded objects, rollback, interleaved isolation, concurrent
+  activation convergence and real exit codes) are implemented in M1.
+  Tokenizer, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
@@ -147,6 +152,9 @@ the temp tree, atomic rename, idempotent install).
   explicit required fields (implemented in M1; see [API.md](API.md) §9).
 - Snapshot: manifest schema version, sorted source/unit entries, hash
   format and recomputed ID (implemented in M1; see [API.md](API.md) §10).
+- Session: exactly five fields, snapshot/hash formats, real UTC timestamps,
+  canonical serialization and the frozen error-to-exit-code table
+  (implemented in M1; see [API.md](API.md) §11).
 
 ## 7. End-to-end tests
 
@@ -187,6 +195,8 @@ ends at the retrieved context.
 | Secret leakage | Fixture with fake token patterns is detected by the scanner and redacted in logs |
 | MCP abuse | Unknown tool, wrong types, concurrent flood, timeout |
 | Update tampering | Modified manifest, unit, source pin and extra file are rejected |
+| Session tampering | Duplicate/prototype keys, unknown fields, symlinked file or directory, forged config paths, config-hash mismatch and a pin that disagrees with an explicit override are rejected; a corrupt file never falls back |
+| Concurrent activation | Readers observe only complete session documents while activations race; the final file is one valid session and no temporary file remains |
 | Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
 
 Fake secrets are constructed at test time and never resemble a live credential.
