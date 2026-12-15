@@ -76,9 +76,20 @@ may import core and interface entry points but not the reverse.
 - `references/<domain>/<topic>.md` holds long-form knowledge. Every reference
   declares `sources:`, `license:` and `last_verified:` metadata.
 - `sources/registry.toml` declares sources; `sources/registry.lock.json`
-  pins version, commit, retrieval date and content hash.
+  pins version, commit, retrieval date and content hash. The locked files
+  live under `sources/content/<source>/`.
 - `snapshots/` is generated and never edited by hand. Each snapshot is an
-  immutable directory keyed by its content hash.
+  immutable directory `sha256-<64 hex>/` keyed by `sha256:<64 hex>`, the
+  SHA-256 of its canonical manifest. `manifest.json` pins the schema, every
+  source (version, commit, retrieval date, content hash, path, URL, licence)
+  and every unit (path, kind, exact-byte hash, size, text flag, source IDs,
+  licence). `meta.json` (creation time, tool version) is operational and
+  excluded from the ID. Builds stage in `.staging/` on the same filesystem,
+  fsync, verify, then rename atomically; an existing ID is never overwritten.
+  Verification recomputes the ID, every unit hash and size, and the
+  registry/lockfile/corpus provenance. Signatures, trusted distribution and
+  session activation are later milestones; the exact contract is in
+  [API.md](API.md) §10.
 
 ### 4.2 Core layer (`@nuxt-skills/core`)
 
