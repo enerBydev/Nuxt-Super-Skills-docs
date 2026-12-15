@@ -2,8 +2,10 @@
 
 Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and
 the behavioral tests of `@nuxt-skills/core`: the schema/version contract, the
-content model for skills and references, and the source registry and lockfile
-with SHA-256 hashing and locked-content verification. The M0 documentation
+content model for skills and references, the source registry and lockfile
+with SHA-256 hashing and locked-content verification, and the immutable
+snapshot store with canonical JSON, atomic staging and full verification.
+The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
 planned for M1–M4.
@@ -98,11 +100,14 @@ Per package:
 
 - `core`: the schema/version contract, the content model (parsing,
   stable errors, single-owner validation and path-confined corpus loading)
-  and the source registry (documented TOML subset, lockfile correspondence,
+  the source registry (documented TOML subset, lockfile correspondence,
   SHA-256 known vectors, BOM-consistent text normalization, canonical public
-  URL policy, path confinement and locked content verification) are
-  implemented in M1. Snapshot hashing, session
-  pinning, tokenizer, ranking, packing and provenance are planned.
+  URL policy, path confinement and locked content verification) and the
+  snapshot store (canonical JSON, content-addressed manifest identity,
+  insertion-order invariance, `meta.json` independence, atomic staging,
+  concurrent builders, unit and provenance verification, path attacks) are
+  implemented in M1. Session pinning, tokenizer, ranking, packing and
+  provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
@@ -140,7 +145,8 @@ the temp tree, atomic rename, idempotent install).
   tool schemas.
 - Registry: declarations and lock entries validate against one schema with
   explicit required fields (implemented in M1; see [API.md](API.md) §9).
-- Snapshot: manifest schema version, sorted entries, hash format.
+- Snapshot: manifest schema version, sorted source/unit entries, hash
+  format and recomputed ID (implemented in M1; see [API.md](API.md) §10).
 
 ## 7. End-to-end tests
 
@@ -227,6 +233,9 @@ npm run lint                          # ESLint flat config
 npm run docs:audit                    # documentation audit
 npm run docs:audit:public             # public-only audit used by CI
 npm run docs:audit:strict             # requires docs/internal
+node scripts/build-snapshot.mjs      # immutable fixture snapshot -> snapshots/
+node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
+node scripts/verify-engines.mjs      # Node >=22 engine policy
 ```
 
 Planned with the runtime (M1–M5):

@@ -436,8 +436,8 @@ limits, CRLF, determinism and inert hostile content.
 
 Source-ID resolution against `sources/registry.toml` is implemented by the
 registry API in section 9. Licence policy enforcement at snapshot time,
-snapshots, indexing, ranking, the CLI and MCP remain tracked by their own
-milestone issues.
+indexing, ranking, the CLI and MCP remain tracked by their own milestone
+issues. The snapshot store is specified in section 10.
 
 ## 9. Source registry and lockfile (`@nuxt-skills/core`, implemented)
 
@@ -548,9 +548,9 @@ UTF-8-byte input: exactly one BOM is removed by normalization, never two.
 **Consistency is not authenticity.** These hashes are unkeyed: a matching
 lockfile proves that the content agrees with the recorded digests, not who
 produced it. Anyone able to rewrite both the lockfile and the content can
-produce a consistent pair. Signatures, trusted distribution and snapshot
-identity are separate, later concerns (see PROVENANCE.md and the snapshot
-milestone).
+produce a consistent pair. Snapshot identity is implemented in section 10;
+signatures and trusted distribution are separate, later concerns (see
+PROVENANCE.md).
 
 ### 9.5 Verification and resolution
 
@@ -616,10 +616,194 @@ never include an absolute host path.
   standard library.
 
 Not implemented here: network fetching, the maintainer ingestion workflow,
-snapshot storage, indexing, ranking, the CLI and MCP. They are tracked by
-their own milestone issues.
+indexing, ranking, the CLI and MCP. They are tracked by their own milestone
+issues; snapshot storage is implemented in section 10.
 
-## 10. Related documents
+## 10. Snapshot store (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for canonical manifests, content-addressed IDs,
+atomic staging and full verification. Authenticity (signatures and trusted
+distribution), session pinning/activation and garbage collection are later
+milestones and are not implemented here.
+
+### 10.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `canonicalJson(value, options?)` | Canonical JSON text: sorted object keys, explicit array order, no whitespace |
+| `parseJsonStrict(text, options?)` | Strict JSON: duplicate keys, unsafe keys, non-finite numbers and depth/size limits rejected |
+| `compareJsonKeys(left, right)` / `JSON_LIMITS` / `JsonError` / `isJsonError(value)` | Key order, limits and the typed JSON error |
+| `assertPosixRelativePath(value, options?)` | Confined relative POSIX path or `UNSAFE_PATH` |
+| `resolveConfined(root, path)` / `inspectConfinedPath(root, path, kind?)` | Lexical and component-wise confinement without following symlinks |
+| `ensureDirectory(root, path, mode?)` / `readFileNoFollow(path, maxBytes?)` / `writeFileExclusive(path, data, mode?)` | Symlink-refusing directory creation, bounded reads and fsync'd exclusive writes |
+| `fsyncDirectory(path)` / `renameDirectoryNoReplace(from, to)` / `removeTreeNoFollow(path)` / `createPrivateDirectory(parent, prefix)` / `listDirectorySorted(path)` / `realpathRoot(root)` | Durable publish primitives and safe cleanup |
+| `createSnapshotManifest(input)` / `validateSnapshotManifest(value)` / `parseSnapshotManifest(text)` / `readSnapshotManifest(directory)` / `serializeSnapshotManifest(manifest)` | Normalize, validate, parse and serialize the canonical manifest |
+| `snapshotId(manifest)` / `snapshotDirectoryName(id)` / `snapshotIdFromDirectoryName(name)` / `resolveSnapshotDirectory(store, id)` | Content-addressed identity and store layout |
+| `stageSnapshot(options)` / `commitSnapshot(staged)` / `discardStagedSnapshot(staged)` | The two-phase atomic write primitive |
+| `buildSnapshot(options)` / `verifySnapshot(options)` / `listSnapshots(store)` | High-level build, verification and store listing |
+| `createSnapshotMeta(input?)` | Operational metadata (`meta.json`), never part of the ID |
+| `SnapshotError`, `isSnapshotError(value)`, `SNAPSHOT_ERROR_CODES`, `SNAPSHOT_LIMITS`, `FS_SAFE_LIMITS`, `JSON_ERROR_CODES`, `FS_SAFE_ERROR_CODES` | Typed errors, stable code tuples and limits |
+| `SnapshotManifest`, `SnapshotUnit`, `SnapshotSourcePin`, `SnapshotMeta`, `StagedSnapshot`, `SnapshotBuildResult`, `SnapshotVerification`, `StoredSnapshot`, `SnapshotUnitKind` | Domain types |
+
+### 10.2 Store layout and identity
+
+```text
+<store>/
+├── .staging/stage.<pid>.<random>/   temporary, never a snapshot
+└── sha256-<64 hex>/                 one published snapshot
+    ├── manifest.json               canonical JSON, part of the ID
+    ├── meta.json                   operational metadata, NOT part of the ID
+    ├── content/                    skills/ and references/ corpus
+    └── sources/                    registry.toml, registry.lock.json,
+                                    content/<source>/ locked sources
+```
+
+The ID is exactly `sha256:` + the lowercase hexadecimal SHA-256 of the
+canonical manifest bytes. The store directory drops the colon
+(`sha256-<64 hex>`) because it is not portable to every filesystem; the ID
+string is unchanged. `manifest.json` is the canonical text with no trailing
+newline, so the bytes that are hashed and the bytes on disk are identical.
+
+`meta.json` records creation time and tool version. It is deliberately never
+read when the ID is computed or verified: two builds of the same content have
+the same ID at different times, and changing or deleting `meta.json` does not
+change the identity.
+
+### 10.3 Manifest schema
+
+`manifest.json` is strict JSON with exactly these fields.
+
+| Location | Field | Rule |
+| --- | --- | --- |
+| root | `schema` | `{ "name": "nuxt-skills-snapshot", "version": 1 }` |
+| root | `sources` | Sorted by `id`, unique, 1–128 entries |
+| root | `units` | Sorted by `path`, unique, 1–4096 entries |
+| source | `id` | Lowercase slug |
+| source | `version` / `commit` / `retrievedAt` | Upstream version; full 40-hex commit or `null`; real ISO date |
+| source | `contentSha256` / `snapshotPath` | Locked aggregate hash; confined POSIX path |
+| source | `url` / `license` | Canonical public HTTPS URL; allowed SPDX-shaped licence |
+| unit | `path` | Confined POSIX path, unique |
+| unit | `kind` | `skill`, `reference`, `source`, `registry` or `lock` |
+| unit | `sha256` / `bytes` / `text` | SHA-256 of the exact stored bytes; exact byte length; whether the bytes are strict UTF-8 text without NUL |
+| unit | `sourceIds` / `license` | Sorted unique pinned source IDs; redistributed licence (null only for `registry`/`lock`) |
+
+Cross-field rules: a `source` unit belongs to exactly one source and its path
+starts with that source's `snapshotPath`; `skill`/`reference` units live under
+`content/`, declare sources and a licence; `registry`/`lock` units are exactly
+`sources/registry.toml` and `sources/registry.lock.json` with no sources or
+licence; every `sourceIds` entry resolves in `sources`.
+
+### 10.4 Canonical JSON contract
+
+- Object keys are sorted by UTF-16 code unit; no insignificant whitespace.
+- Arrays are ordered sequences and are never reordered by the serializer. The
+  manifest builder sorts `sources` by ID, `units` by path and each
+  `sourceIds` list, so insertion order does not affect a normalized manifest.
+  Reordering an array without normalizing is a different value and a
+  different ID; chunk/document order is therefore explicit where meaningful.
+- Strings use well-formed ECMAScript escaping (lone surrogates escaped).
+- Numbers must be finite; `-0` serializes as `0`; NaN and infinities are
+  rejected. Only plain objects (or null-prototype objects), arrays and JSON
+  primitives are accepted; `undefined`, functions, symbols, bigints, class
+  instances, accessors, sparse arrays and holes are rejected instead of being
+  dropped or coerced.
+- `__proto__`, `constructor` and `prototype` object keys are rejected, and
+  duplicate keys in parsed text are rejected before they can collapse.
+
+### 10.5 Atomic build and concurrency
+
+`buildSnapshot({ corpusRoot, storeDir, meta? })` validates the registry,
+lockfile, locked content and corpus, plans one unit per content file, pins
+every source, normalizes the manifest, and stages it:
+
+1. `<store>/.staging/` is created (mode 0700) on the same filesystem as the
+   final directory.
+2. Every unit is written with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 0600, and
+   fsync'd; parent directories are created one segment at a time with symlink
+   checks.
+3. `manifest.json` and `meta.json` are written, then every directory is
+   fsync'd bottom-up.
+4. The staged tree is fully verified (ID, units, provenance).
+5. Only then is it renamed to `<store>/sha256-<hex>/` and the store fsync'd.
+
+A failure removes the staging tree. A killed process may leave an ignored
+staging directory but never a partial snapshot under a final ID. An existing
+final ID is verified and reused, never overwritten; an existing invalid
+directory fails with `SNAPSHOT_EXISTS_INVALID`. Concurrent builders of the
+same content converge on one directory: the atomic rename has one winner and
+the losers verify the winner.
+
+### 10.6 Verification
+
+`verifySnapshot({ directory, expectedId? })` fails closed:
+
+- `manifest.json` is read without following symlinks, decoded strictly and
+  parsed with duplicate/depth/size limits; it must match the schema and be
+  byte-for-byte canonical.
+- The ID is recomputed from the manifest; `expectedId` and a `sha256-<hex>`
+  directory name must agree.
+- The directory tree must contain exactly `manifest.json`, the units and,
+  optionally, `meta.json`: no extras, no missing entries, no empty
+  directories, no symlinks, no special files and no path escapes.
+- Every unit is re-read with `O_NOFOLLOW`, bounded, and its exact byte length,
+  SHA-256 and text flag are checked.
+- `sources/registry.toml` and `sources/registry.lock.json` are parsed,
+  `verifyLockedContent` revalidates every locked file and aggregate, the
+  manifest source pins must equal the registry+lockfile projection, and the
+  `content/` corpus is re-parsed and matched unit by unit (kind, licence,
+  sources).
+
+The returned summary has the ID, directory name, unit/source counts and the
+sum of unit byte sizes. The `sources/registry` API (section 9) is reused for
+locked content; snapshot rules do not contradict it.
+
+### 10.7 Scripts
+
+```bash
+node scripts/build-snapshot.mjs  [--corpus <dir>] [--store <dir>] [--json] [--quiet]
+node scripts/verify-snapshot.mjs [--store <dir>] [--id <sha256:...>] [--json] [--quiet]
+```
+
+Defaults: corpus `packages/core/test/fixtures/corpus`, store `snapshots/`
+(gitignored). Both are offline. `--json` prints one machine-readable object;
+human output is suppressed with `--quiet`. Exit codes are shared with the CLI
+contract: `0` success, `2` usage, `4` integrity or validation failure, `5`
+store/snapshot unavailable and `1` unexpected I/O failure. Without `--id`,
+`verify-snapshot.mjs` verifies every stored snapshot and exits `4` if any
+fails.
+
+### 10.8 Error codes
+
+| Group | Codes |
+| --- | --- |
+| Store/layout | `SNAPSHOT_STORE_INVALID`, `SNAPSHOT_NOT_FOUND`, `SNAPSHOT_EXISTS_INVALID`, `SNAPSHOT_INPUT_INVALID` |
+| Manifest | `SNAPSHOT_MANIFEST_MISSING`, `SNAPSHOT_MANIFEST_TOO_LARGE`, `SNAPSHOT_MANIFEST_INVALID_ENCODING`, `SNAPSHOT_MANIFEST_MALFORMED`, `SNAPSHOT_MANIFEST_INVALID`, `SNAPSHOT_MANIFEST_NOT_CANONICAL`, `SNAPSHOT_ID_INVALID`, `SNAPSHOT_ID_MISMATCH` |
+| Units | `SNAPSHOT_UNIT_DUPLICATE`, `SNAPSHOT_UNIT_MISSING`, `SNAPSHOT_UNIT_EXTRA`, `SNAPSHOT_UNIT_NOT_REGULAR`, `SNAPSHOT_UNIT_TOO_LARGE`, `SNAPSHOT_UNIT_HASH_MISMATCH`, `SNAPSHOT_UNIT_SIZE_MISMATCH`, `SNAPSHOT_UNIT_READ_FAILED` |
+| Provenance | `SNAPSHOT_SOURCE_MISMATCH`, `SNAPSHOT_CORPUS_MISMATCH` |
+| Security/write | `SNAPSHOT_SYMLINK_NOT_ALLOWED`, `SNAPSHOT_UNSAFE_PATH`, `SNAPSHOT_META_INVALID`, `SNAPSHOT_WRITE_FAILED` |
+
+Codes are stable; consumers match on `code`, never on the message. Messages
+never include an absolute host path.
+
+### 10.9 Limits and security rules
+
+| Limit | Value |
+| --- | --- |
+| Manifest | 8 MiB, 32 levels, 4096 units, 128 sources |
+| Unit | 16 MiB; path 512 characters; 64 source IDs |
+| Store walk | 8208 entries |
+
+- Snapshot content and manifests are untrusted. Paths are POSIX-relative and
+  confined; absolute paths, drive letters, backslashes, NUL, control
+  characters, `.`/`..`, symlinks and escapes are rejected.
+- Writes are exclusive and fsync'd; nothing is published before full
+  verification.
+- **Consistency is not authenticity.** The hashes are unkeyed: a verified
+  snapshot proves it agrees with its manifest, not who produced it. Signatures,
+  trusted distribution and session activation are later milestones, as is
+  garbage collection. `meta.json` is untrusted operational data.
+
+## 11. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
