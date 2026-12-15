@@ -99,8 +99,9 @@ Per package:
 - `core`: the schema/version contract, the content model (parsing,
   stable errors, single-owner validation and path-confined corpus loading)
   and the source registry (documented TOML subset, lockfile correspondence,
-  SHA-256 known vectors, text normalization, path confinement and locked
-  content verification) are implemented in M1. Snapshot hashing, session
+  SHA-256 known vectors, BOM-consistent text normalization, canonical public
+  URL policy, path confinement and locked content verification) are
+  implemented in M1. Snapshot hashing, session
   pinning, tokenizer, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.

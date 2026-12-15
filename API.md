@@ -473,13 +473,20 @@ strings. Numbers, booleans, dates, literal or multi-line strings, escapes,
 dotted keys, inline tables and nested arrays are rejected with
 `UNSUPPORTED_TOML_SYNTAX`; nothing is evaluated.
 
+The error contract is: `UNSUPPORTED_TOML_SYNTAX` means the input is a
+complete TOML construct outside the supported subset (a standard table, a
+dotted key, a multi-line or literal string, an inline table, a number, a
+boolean or a nested array); `REGISTRY_SYNTAX` means the input is malformed or
+truncated for this line-oriented subset (unterminated string or array, a bare
+value, an entry outside a table, an unknown table header).
+
 | Field | Type | Required | Rule |
 | --- | --- | --- | --- |
 | `id` | string | yes | Lowercase slug, unique, at most 64 characters |
 | `title` | string | yes | Non-empty human name, at most 200 characters |
 | `package` | string | yes | Upstream product or package family, lowercase slug |
 | `kind` | enum | yes | `official-docs`, `specification`, `source-code`, `article` or `internal` |
-| `url` | string | yes | Canonical public HTTPS URL, no credentials or non-default port |
+| `url` | string | yes | Canonical public HTTPS URL: exact canonical serialization, no credentials, no explicit port, and a public host (no single-label name, `localhost` or private/loopback/link-local/unspecified IP) |
 | `repo` | string | no | Upstream repository HTTPS URL |
 | `license` | string | yes | SPDX-shaped expression; blocked expressions are rejected |
 | `paths` | string[] | yes | One to 32 allowed relative POSIX path prefixes inside the fetched source |
@@ -498,7 +505,7 @@ object keys, unknown fields and values of the wrong type are rejected.
 | --- | --- | --- |
 | root | `schema_version` | Integer `1` |
 | root | `sources` | Non-empty array, one entry per registry source, no extras |
-| entry | `id` | Must exist exactly once in the registry |
+| entry | `id` | Lowercase slug of at most 64 characters; must exist exactly once in the registry |
 | entry | `version` | Non-empty upstream version or tag, at most 128 characters |
 | entry | `commit` | Full 40-character lowercase commit SHA; required when the source declares `repo` or uses `pinned-commit` |
 | entry | `retrieved_at` | Real ISO-8601 calendar date (`YYYY-MM-DD`, 2000–9999) |
@@ -528,21 +535,40 @@ Unicode normalization, no trimming and no implicit trailing newline.
   it normalized; anything else is binary and hashed exactly. `bytes` is the
   size of the hashed representation: stable across line endings for text and
   exact for binary.
-- `content_sha256` is `SHA-256(UTF-8(concat(path + U+0000 + file_sha256 + LF)))`
-  over the entry's files sorted by POSIX path.
+- `content_sha256` is
+  `SHA-256(UTF-8(concat(path + U+0000 + mode + U+0000 + bytes + U+0000 + file_sha256 + LF)))`
+  over the entry's files sorted by POSIX path, where `mode` is `text` or
+  `binary`. The aggregate therefore binds the path, hash mode, normalized
+  size and digest; changing the `text` flag or `bytes` changes it.
 
 Known SHA-256 vectors (empty input, `abc`, the million-`a` message) are part
-of the test suite.
+of the test suite. A leading BOM is handled identically for string and
+UTF-8-byte input: exactly one BOM is removed by normalization, never two.
+
+**Consistency is not authenticity.** These hashes are unkeyed: a matching
+lockfile proves that the content agrees with the recorded digests, not who
+produced it. Anyone able to rewrite both the lockfile and the content can
+produce a consistent pair. Signatures, trusted distribution and snapshot
+identity are separate, later concerns (see PROVENANCE.md and the snapshot
+milestone).
 
 ### 9.5 Verification and resolution
 
 `verifyLockedContent(root, registry, lock)` resolves every `snapshot_path`
 inside `root`, rejects symlinks and escapes, requires the directory to contain
-exactly the locked files, and recomputes size and hash for each one. A changed
-byte, missing file, extra file or extra lock entry fails closed with
+exactly the locked files, and recomputes size, hash and aggregate for each
+one. It also revalidates the exact registry-to-lock correspondence, so a
+hand-built `SourceLock` cannot verify a subset or duplicate entries: missing,
+unknown or duplicate sources fail with `LOCK_SOURCE_MISSING`,
+`LOCK_SOURCE_UNKNOWN` or `LOCK_DUPLICATE_SOURCE_ID`. A changed byte, missing
+file, extra file or extra lock entry fails closed with
 `INTEGRITY_MISMATCH`, `CONTENT_MISSING`, `UNEXPECTED_ENTRY`,
 `SYMLINK_NOT_ALLOWED` or `INVALID_PATH`. It returns a frozen per-source
 summary.
+
+The returned `byteCount` is the sum of raw on-disk bytes read (a CRLF
+checkout is larger), while `LockedFile.bytes` is the size of the normalized
+hashed representation. `fileCount` counts verified locked files.
 
 `resolveCorpusSources(corpus, registry)` checks every source ID declared by
 skills and references. An unresolved ID fails with `UNKNOWN_SOURCE`, naming a
@@ -582,7 +608,10 @@ never include an absolute host path.
 - Paths are POSIX-relative and confined: absolute paths, drive letters,
   backslashes, NUL, control characters, `.`/`..` segments, snapshot escapes
   and symlinks are rejected.
-- URLs must be public HTTPS URLs without credentials or non-default ports.
+- URLs must be canonical public HTTPS URLs without credentials or ports,
+  with a multi-label host or a globally routable IP literal. DNS resolution,
+  rebinding and reachability are intentionally not checked: they require the
+  network and belong to the future updater, never to offline validation.
 - The package keeps zero production dependencies and uses only the Node
   standard library.
 
