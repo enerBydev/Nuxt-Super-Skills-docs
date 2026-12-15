@@ -88,18 +88,18 @@ may import core and interface entry points but not the reverse.
   fsync, verify, then rename atomically; an existing ID is never overwritten.
   Verification recomputes the ID, every unit hash and size, and the
   registry/lockfile/corpus provenance. Signatures, trusted distribution and
-  session activation are later milestones; the exact contract is in
+  the CLI/MCP session wiring are later milestones; the exact contract is in
   [API.md](API.md) §10.
 
 ### 4.2 Core layer (`@nuxt-skills/core`)
 
 | Module | Responsibility |
 | --- | --- |
-| `config` | Resolve configuration precedence and paths |
+| `config` | Resolve configuration precedence, paths and storage hash (implemented) |
 | `registry` | Load and validate source declarations and lock entries |
 | `content` | Parse skills/references metadata and build knowledge units |
 | `snapshot` | Build, verify, read and garbage-collect immutable snapshots |
-| `session` | Pin a snapshot for a CLI or MCP session |
+| `session` | Verify, pin and atomically activate a project session (implemented) |
 | `tokenizer` | Deterministic Unicode-aware token normalization |
 | `index-builder` | Build the inverted index from a snapshot |
 | `query` | Parse a query, retrieve candidates and apply filters |
@@ -109,6 +109,17 @@ may import core and interface entry points but not the reverse.
 | `observability` | Structured local logs, metrics and spans with redaction |
 | `fs-safe` | Confined path resolution, size limits and symlink policy |
 | `json` | Canonical JSON serialization for hashes and output |
+
+`config` and `session` are implemented in M1. Paths: home
+`<OS home>/.nuxt-skills`, user config `<home>/config.toml`, project config
+`<project>/nuxt-skills.toml`, session
+`<project>/.nuxt-skills/session.json` and snapshot store
+`<home>/snapshots`. Precedence is explicit overrides > environment
+(`NUXT_SKILLS_HOME`, `NUXT_SKILLS_SNAPSHOT`) > project config > user config >
+defaults. The session document is canonical JSON with `schemaVersion`,
+`snapshotId`, `createdAt`, `toolVersion` and `configHash`; activation verifies
+the target snapshot and atomically renames an exclusive temporary file. The
+exact contract is in [API.md](API.md) §11.
 
 ### 4.3 Interface layer
 
@@ -167,10 +178,11 @@ Snapshot
   index         inverted index derived from the manifest
 
 Session
+  schemaVersion 1
   snapshotId    pinned snapshot
-  createdAt
+  createdAt     UTC timestamp
   toolVersion
-  configHash
+  configHash    sha256 of the home, store and session path
 
 QueryResult
   query, snapshotId, rankingVersion
@@ -294,7 +306,10 @@ trusted code: core, CLI, MCP server
   scripts or misleading instructions. It is stored as text, delimited and
   attributed; it is never executed.
 - MCP client input is untrusted: validate types, lengths and paths.
-- Paths from configuration are confined to allowlisted roots.
+- Paths from configuration are confined to allowlisted roots, and
+  configuration files and session documents are untrusted: they are parsed
+  strictly (explicit fields, duplicate and prototype keys rejected, bounded
+  size) before use.
 - The private documentation submodule is a separate trust domain and is never
   read by public builds.
 
@@ -315,6 +330,8 @@ trusted code: core, CLI, MCP server
 | Failure | Behavior |
 | --- | --- |
 | Snapshot missing | Exit code 5; message names the expected ID and the update command |
+| Session pin missing | Exit code 5; no snapshot is assumed |
+| Session file corrupt or inconsistent | Exit code 4; fail closed, never fall back to another snapshot |
 | Snapshot hash mismatch | Exit code 4; refuse to query; recommend `verify` |
 | Source ID unresolved | Exit code 4; report the unit and source ID |
 | Query too long | Exit code 2; report the limit |

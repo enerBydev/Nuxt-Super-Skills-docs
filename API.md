@@ -1,10 +1,11 @@
 # API
 
-Status: **mixed**. The `@nuxt-skills/core` content model (section 8) and the
-source registry and lockfile (section 9) are implemented and tested. The CLI
-and MCP surfaces remain planned: this file is the M0 contract proposal for
-them and they are not implemented yet. When M2 and M3 land, those sections
-are updated with verified behavior.
+Status: **mixed**. The `@nuxt-skills/core` content model (section 8), the
+source registry and lockfile (section 9), the immutable snapshot store
+(section 10) and configuration and session pinning (section 11) are
+implemented and tested. The CLI and MCP surfaces remain planned: this file is
+the M0 contract proposal for them and they are not implemented yet. When M2
+and M3 land, those sections are updated with verified behavior.
 
 ## 1. Conventions
 
@@ -805,10 +806,167 @@ never include an absolute host path.
   verification.
 - **Consistency is not authenticity.** The hashes are unkeyed: a verified
   snapshot proves it agrees with its manifest, not who produced it. Signatures,
-  trusted distribution and session activation are later milestones, as is
-  garbage collection. `meta.json` is untrusted operational data.
+  trusted distribution and the CLI/MCP session wiring are later milestones,
+  as is garbage collection. `meta.json` is untrusted operational data.
 
-## 11. Related documents
+## 11. Configuration and session (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for deterministic configuration resolution and
+project-local session pinning. CLI/MCP integration, signatures/trusted
+distribution and garbage collection are later milestones.
+
+### 11.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `resolveConfig(options?)` / `ResolvedConfig` / `ConfigOverrides` / `ConfigOrigins` | Resolve precedence, paths and the storage hash |
+| `parseConfigToml(text, source?)` / `serializeConfig(config)` / `toPosixPath(path)` / `ConfigFileValues` | Strict config subset and canonical serialization |
+| `configHash(input)` / `ConfigHashInput` | SHA-256 of the canonical storage identity |
+| `ConfigError`, `isConfigError(value)`, `CONFIG_ERROR_CODES`, `CONFIG_LIMITS`, `CONFIG_EXIT_CODE` | Typed config errors, limits and exit code |
+| `createSession(options)` / `loadSession(config)` / `activateSession(options)` / `serializeSession(session)` | Verify, read, atomically pin and serialize a session |
+| `SessionError`, `isSessionError(value)`, `SESSION_ERROR_CODES`, `SESSION_ERROR_EXIT_CODES`, `SESSION_EXIT_CODES`, `sessionExitCode(error)`, `SESSION_LIMITS`, `DEFAULT_TOOL_VERSION` | Typed session errors, limits and the exit-code mapping |
+| `Session`, `CreateSessionOptions`, `ActivateSessionResult` | Domain types |
+
+### 11.2 Precedence and paths
+
+Per value, highest first:
+
+1. explicit overrides (`--home`, `--config`, `--snapshot`; the core receives a
+   plain record and never parses argv);
+2. environment: `NUXT_SKILLS_HOME`, `NUXT_SKILLS_SNAPSHOT` (an empty value is
+   treated as unset);
+3. project config `<project>/nuxt-skills.toml`;
+4. user config `<home>/config.toml`;
+5. defaults.
+
+An explicit `--config` file replaces the project and user files. Explicit
+values beat the environment, which beats values read from any config file.
+
+| Value | Default |
+| --- | --- |
+| home | `<OS user home>/.nuxt-skills` |
+| user config | `<home>/config.toml` |
+| project config | `<project>/nuxt-skills.toml` |
+| session file | `<project>/.nuxt-skills/session.json` |
+| snapshot store | `<home>/snapshots` |
+
+All paths are absolute after resolution and serialized with `/` separators on
+every OS. Config values are confined: `store` is a POSIX-relative directory
+under the home root. `ResolvedConfig.origins` records which layer supplied
+each value.
+
+### 11.3 Config file subset
+
+UTF-8 only, at most 64 KiB and 512 lines, LF/CRLF/CR, one optional leading
+BOM. Supported TOML:
+
+- blank lines and `#` comments (full-line or trailing, outside strings);
+- `key = "value"` with a double-quoted basic string and no escapes;
+- keys matching `[A-Za-z][A-Za-z0-9_-]*`.
+
+| Field | Rule |
+| --- | --- |
+| `snapshot` | `sha256:` + 64 lowercase hex |
+| `store` | POSIX-relative directory under home; no empty, `.` or `..` segments, backslash, NUL or control characters |
+
+Tables, arrays, inline tables, dotted or quoted keys, booleans, numbers,
+literal/multi-line strings and escapes are rejected as unsupported. Duplicate
+keys, unknown fields, prototype keys (`__proto__`, `constructor`,
+`prototype`) and unsafe paths are rejected with a stable code. A default
+config file that is missing is not an error; an explicit one must exist.
+Symlinked config files are rejected.
+
+### 11.4 Session document
+
+Canonical JSON with exactly five fields:
+
+```json
+{
+  "configHash": "<64 hex>",
+  "createdAt": "2026-12-15T00:00:00.000Z",
+  "schemaVersion": 1,
+  "snapshotId": "sha256:<64 hex>",
+  "toolVersion": "0.0.0"
+}
+```
+
+`configHash` is SHA-256 over the canonical JSON of
+`{ schemaVersion, home, snapshotStore, sessionFile }` with POSIX paths. The
+pinned snapshot is excluded from the hash (the session is the pin) and an
+explicit snapshot override must agree with the document.
+
+- `createSession` verifies the requested snapshot completely with
+  `verifySnapshot` and returns a frozen object; it writes nothing.
+- `loadSession` reads `<project>/.nuxt-skills/session.json` without following
+  symlinks, parses strict JSON (duplicate and prototype keys rejected),
+  validates every field, checks `configHash` and the explicit override, and
+  requires the pinned snapshot to be installed. It checks availability, not
+  the full content hashes: `activateSession` and `verifySnapshot` do that. It
+  never falls back to another snapshot.
+- `activateSession` verifies first, then writes an exclusive temporary file in
+  the session directory, fsyncs, renames it over the target and fsyncs the
+  directory. A failed verification leaves the previous session untouched.
+  Rollback is `activateSession` with the previous ID. Concurrent activations
+  converge on one complete document; no snapshot is ever edited.
+
+### 11.5 Exit codes
+
+| Code | Name | Session/config errors |
+| --- | --- | --- |
+| 0 | `OK` | Success |
+| 1 | `INTERNAL` | `SESSION_WRITE_FAILED` (no partial state) |
+| 2 | `USAGE` | Every `ConfigError`; `SESSION_INPUT_INVALID` |
+| 4 | `INTEGRITY` | Malformed/tampered session, duplicate or prototype key, unsafe path, symlink, config or pin mismatch, snapshot verification failure |
+| 5 | `UNAVAILABLE` | `SESSION_NOT_FOUND` (no pin), `SESSION_SNAPSHOT_UNAVAILABLE` (store or snapshot not installed) |
+
+`sessionExitCode(error)` implements this table and `SESSION_ERROR_EXIT_CODES`
+is the frozen per-code map. No code outside API section 2 is used.
+
+### 11.6 Error codes
+
+| Group | Codes |
+| --- | --- |
+| Config | `CONFIG_INVALID_VALUE`, `CONFIG_READ_FAILED`, `CONFIG_NOT_FOUND`, `CONFIG_TOO_LARGE`, `CONFIG_INVALID_ENCODING`, `CONFIG_SYMLINK_NOT_ALLOWED`, `CONFIG_NOT_REGULAR_FILE`, `CONFIG_MALFORMED`, `CONFIG_UNSUPPORTED_SYNTAX`, `CONFIG_DUPLICATE_KEY`, `CONFIG_UNKNOWN_FIELD`, `CONFIG_FORBIDDEN_KEY`, `CONFIG_UNSAFE_PATH` |
+| Session document | `SESSION_MALFORMED`, `SESSION_DUPLICATE_KEY`, `SESSION_UNSAFE_KEY`, `SESSION_UNKNOWN_FIELD`, `SESSION_MISSING_FIELD`, `SESSION_INVALID_FIELD`, `SESSION_UNSUPPORTED_VERSION`, `SESSION_INVALID_ENCODING`, `SESSION_TOO_LARGE` |
+| Session path | `SESSION_NOT_FOUND`, `SESSION_READ_FAILED`, `SESSION_NOT_REGULAR`, `SESSION_SYMLINK_NOT_ALLOWED`, `SESSION_UNSAFE_PATH` |
+| Session pin | `SESSION_CONFIG_MISMATCH`, `SESSION_SNAPSHOT_MISMATCH`, `SESSION_SNAPSHOT_UNAVAILABLE`, `SESSION_SNAPSHOT_INVALID` |
+| Session input/write | `SESSION_INPUT_INVALID`, `SESSION_WRITE_FAILED` |
+
+Messages never include an absolute host path; errors carry a safe relative
+label, a field and machine-readable details.
+
+### 11.7 Limits and security rules
+
+| Limit | Value |
+| --- | --- |
+| Config | 64 KiB, 512 lines, 4096-character string |
+| Session | 64 KiB, 64-character tool version |
+
+- Config files and session documents are untrusted input: strict parsers with
+  explicit field sets, duplicate and prototype key rejection, and bounded
+  reads.
+- Paths are confined to the home and project roots; symlinked config, session
+  and store entries are rejected. `fs-safe`'s hidden-segment option is used
+  only for the documented `.nuxt-skills` directory and still rejects `.`,
+  `..`, absolute paths, backslashes, NUL and control characters.
+- Session writes are exclusive, fsync'd and atomically renamed; activation
+  never edits a snapshot.
+- No function performs network access.
+
+### 11.8 Limitations
+
+- Hashes are unkeyed: integrity relative to the manifest and the session file,
+  not authenticity. Signatures and trusted distribution are later milestones.
+- CLI and MCP integration (argument parsing, JSON envelopes) is not
+  implemented; the core exposes the record-based API.
+- Garbage collection of old snapshots and of temporary files left by a crash
+  is not implemented.
+- Atomic rename semantics are verified on Linux; Windows/macOS runtime
+  behavior is not claimed until the M4 CI matrix runs.
+- `loadSession` checks that the pinned snapshot is installed and confined, not
+  every unit hash; use `verifySnapshot`/`verify` for full content verification.
+
+## 12. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
