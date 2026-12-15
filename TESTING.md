@@ -1,11 +1,12 @@
 # Testing
 
 Status: M1 adds the npm workspace toolchain (strict TypeScript, ESLint) and
-the behavioral tests of `@nuxt-skills/core`: the schema/version contract and
-the content model for skills and references. The M0 documentation audit and
-its tests remain in the main repository, and the `docs` GitHub Actions
-workflow runs everything on Node 22. Further runtime test suites are planned
-for M1–M4.
+the behavioral tests of `@nuxt-skills/core`: the schema/version contract, the
+content model for skills and references, and the source registry and lockfile
+with SHA-256 hashing and locked-content verification. The M0 documentation
+audit and its tests remain in the main repository, and the `docs` GitHub
+Actions workflow runs everything on Node 22. Further runtime test suites are
+planned for M1–M4.
 
 ## 1. Principles
 
@@ -95,9 +96,12 @@ change the rule that the public workflow never reads the private documentation.
 
 Per package:
 
-- `core`: the schema/version contract and the content model (parsing,
+- `core`: the schema/version contract, the content model (parsing,
   stable errors, single-owner validation and path-confined corpus loading)
-  are implemented in M1. Registry validation, snapshot hashing, session
+  and the source registry (documented TOML subset, lockfile correspondence,
+  SHA-256 known vectors, BOM-consistent text normalization, canonical public
+  URL policy, path confinement and locked content verification) are
+  implemented in M1. Snapshot hashing, session
   pinning, tokenizer, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
@@ -135,7 +139,7 @@ the temp tree, atomic rename, idempotent install).
   `resources/read` validate against the protocol schema and the project's
   tool schemas.
 - Registry: declarations and lock entries validate against one schema with
-  explicit required fields.
+  explicit required fields (implemented in M1; see [API.md](API.md) §9).
 - Snapshot: manifest schema version, sorted entries, hash format.
 
 ## 7. End-to-end tests
@@ -187,6 +191,10 @@ Fake secrets are constructed at test time and never resemble a live credential.
   licence and hash.
 - Malicious-content fixtures kept inert (text only).
 - Golden outputs are versioned and updated only with a reviewed diff.
+- The registry fixtures declare official Nuxt, Vue and Vue Router sources and
+  lock real text excerpts and a binary image with hashes computed from their
+  actual content, never empty stubs. The suite derives CRLF and CR variants of
+  the text fixtures to prove line-ending normalization.
 
 Fixture manifest entries live with the fixtures and are validated by the same
 provenance rules as shipped content.
