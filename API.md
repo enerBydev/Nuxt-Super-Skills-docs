@@ -1,9 +1,10 @@
 # API
 
-Status: **mixed**. The `@nuxt-skills/core` content model (section 8) is
-implemented and tested. The CLI and MCP surfaces remain planned: this file is
-the M0 contract proposal for them and they are not implemented yet. When M2
-and M3 land, those sections are updated with verified behavior.
+Status: **mixed**. The `@nuxt-skills/core` content model (section 8) and the
+source registry and lockfile (section 9) are implemented and tested. The CLI
+and MCP surfaces remain planned: this file is the M0 contract proposal for
+them and they are not implemented yet. When M2 and M3 land, those sections
+are updated with verified behavior.
 
 ## 1. Conventions
 
@@ -433,10 +434,163 @@ corpus, every required field, stable codes and details, unsupported YAML
 syntax, duplicate ownership, path attacks, symlinks, encoding and size
 limits, CRLF, determinism and inert hostile content.
 
-Not implemented by this content model: resolving source IDs against
-`sources/registry.toml`, licence policy, snapshots, indexing, ranking, the
-CLI and MCP. They are tracked by their own milestone issues.
-## 9. Related documents
+Source-ID resolution against `sources/registry.toml` is implemented by the
+registry API in section 9. Licence policy enforcement at snapshot time,
+snapshots, indexing, ranking, the CLI and MCP remain tracked by their own
+milestone issues.
+
+## 9. Source registry and lockfile (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for declarations, lockfile correspondence,
+SHA-256 hashing and verification of locked content. Fetching upstream content
+and the maintainer ingestion workflow are not implemented; the registry is
+read-only data.
+
+### 9.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `parseRegistry(text)` | Parse and validate one `registry.toml` document |
+| `parseLockfile(text, registry)` | Parse and validate one `registry.lock.json` against a registry |
+| `loadRegistryFile(path)` / `loadLockfileFile(path, registry)` | Read, decode and validate from disk |
+| `loadSourceRegistry(registryPath, lockPath)` | Load the canonical registry and lockfile pair |
+| `getSource(registry, id)` | Look up one declaration |
+| `resolveCorpusSources(corpus, registry)` | Reject corpus source IDs missing from the registry |
+| `verifyLockedContent(root, registry, lock)` | Recompute every locked file hash and fail closed |
+| `aggregateContentSha256(files)` | Aggregate hash of a locked file list |
+| `serializeLock(lock)` | Canonical lockfile text |
+| `classifyLicense(expression)` | `allowed`, `review` or `blocked` licence policy |
+| `sha256(value)`, `sha256Text(text)`, `normalizeText(text)`, `hashContent(bytes)`, `decodeTextBytes(bytes)`, `isTextBytes(bytes)`, `isSha256Hex(value)` | Hashing and normalization primitives |
+| `RegistryError`, `isRegistryError(value)`, `REGISTRY_ERROR_CODES`, `REGISTRY_LIMITS` | Typed error, stable code tuple and hard limits |
+| `SourceRegistry`, `SourceDeclaration`, `SourceLock`, `LockEntry`, `LockedFile`, `SourceKind`, `RefPolicy`, `TrustLevel`, `IngestMode`, `LicenseClassification`, `VerifiedSource`, `LockVerification` | Domain types |
+
+### 9.2 Registry schema
+
+`sources/registry.toml` declares sources. The parser supports a deliberately
+small TOML subset and does not claim full TOML support: comments, blank
+lines, `[[source]]` headers, `key = "string"` and single-line arrays of
+strings. Numbers, booleans, dates, literal or multi-line strings, escapes,
+dotted keys, inline tables and nested arrays are rejected with
+`UNSUPPORTED_TOML_SYNTAX`; nothing is evaluated.
+
+| Field | Type | Required | Rule |
+| --- | --- | --- | --- |
+| `id` | string | yes | Lowercase slug, unique, at most 64 characters |
+| `title` | string | yes | Non-empty human name, at most 200 characters |
+| `package` | string | yes | Upstream product or package family, lowercase slug |
+| `kind` | enum | yes | `official-docs`, `specification`, `source-code`, `article` or `internal` |
+| `url` | string | yes | Canonical public HTTPS URL, no credentials or non-default port |
+| `repo` | string | no | Upstream repository HTTPS URL |
+| `license` | string | yes | SPDX-shaped expression; blocked expressions are rejected |
+| `paths` | string[] | yes | One to 32 allowed relative POSIX path prefixes inside the fetched source |
+| `ref_policy` | enum | yes | `release-tag`, `pinned-commit` or `default-branch`; `pinned-commit` requires `repo` |
+| `trust` | enum | yes | `official`, `maintainer` or `community` |
+| `ingest` | enum | yes | `reviewed` or `automated` |
+
+Declarations are sorted by `id`; document order never affects the result.
+
+### 9.3 Lockfile schema
+
+`sources/registry.lock.json` pins what was read. It is strict JSON: duplicate
+object keys, unknown fields and values of the wrong type are rejected.
+
+| Location | Field | Rule |
+| --- | --- | --- |
+| root | `schema_version` | Integer `1` |
+| root | `sources` | Non-empty array, one entry per registry source, no extras |
+| entry | `id` | Must exist exactly once in the registry |
+| entry | `version` | Non-empty upstream version or tag, at most 128 characters |
+| entry | `commit` | Full 40-character lowercase commit SHA; required when the source declares `repo` or uses `pinned-commit` |
+| entry | `retrieved_at` | Real ISO-8601 calendar date (`YYYY-MM-DD`, 2000–9999) |
+| entry | `content_sha256` | Aggregate hash of `files` (see 9.4) |
+| entry | `snapshot_path` | Safe relative POSIX path, unique across entries |
+| entry | `files` | Non-empty array of locked files, at most 256 |
+| file | `path` | Safe relative POSIX path inside one of the source's allowed `paths` |
+| file | `sha256` | Lowercase 64-hex SHA-256 |
+| file | `bytes` | Integer size of the hashed representation |
+| file | `text` | Boolean: normalized-text hash vs exact binary hash |
+
+The correspondence is exact in both directions: a lock entry without a
+registry source fails with `LOCK_SOURCE_UNKNOWN`, and a registry source
+without a lock entry fails with `LOCK_SOURCE_MISSING`. There is no silent
+extra or missing entry.
+
+### 9.4 Hash and normalization contract
+
+Text normalization is exactly: remove one leading U+FEFF byte-order mark,
+then replace every CRLF and every remaining lone CR with LF. There is no
+Unicode normalization, no trimming and no implicit trailing newline.
+
+- `sha256(bytes)` hashes exact bytes; binary content is always byte-stable.
+- `sha256Text(text)` hashes UTF-8 after normalization, so LF, CRLF and CR
+  checkouts of the same text agree.
+- `hashContent(bytes)` classifies strict UTF-8 without NUL as text and hashes
+  it normalized; anything else is binary and hashed exactly. `bytes` is the
+  size of the hashed representation: stable across line endings for text and
+  exact for binary.
+- `content_sha256` is `SHA-256(UTF-8(concat(path + U+0000 + file_sha256 + LF)))`
+  over the entry's files sorted by POSIX path.
+
+Known SHA-256 vectors (empty input, `abc`, the million-`a` message) are part
+of the test suite.
+
+### 9.5 Verification and resolution
+
+`verifyLockedContent(root, registry, lock)` resolves every `snapshot_path`
+inside `root`, rejects symlinks and escapes, requires the directory to contain
+exactly the locked files, and recomputes size and hash for each one. A changed
+byte, missing file, extra file or extra lock entry fails closed with
+`INTEGRITY_MISMATCH`, `CONTENT_MISSING`, `UNEXPECTED_ENTRY`,
+`SYMLINK_NOT_ALLOWED` or `INVALID_PATH`. It returns a frozen per-source
+summary.
+
+`resolveCorpusSources(corpus, registry)` checks every source ID declared by
+skills and references. An unresolved ID fails with `UNKNOWN_SOURCE`, naming a
+corpus-relative document path; no source can be silently untracked. It
+returns the sorted unique resolved IDs.
+
+### 9.6 Error codes
+
+| Group | Codes |
+| --- | --- |
+| Registry input | `REGISTRY_NOT_FOUND`, `REGISTRY_READ_FAILED`, `REGISTRY_TOO_LARGE`, `REGISTRY_INVALID_ENCODING`, `REGISTRY_SYNTAX`, `UNSUPPORTED_TOML_SYNTAX` |
+| Registry schema | `FORBIDDEN_KEY`, `DUPLICATE_KEY`, `UNKNOWN_FIELD`, `MISSING_FIELD`, `INVALID_FIELD`, `DUPLICATE_SOURCE_ID`, `UNKNOWN_SOURCE_KIND`, `UNKNOWN_REF_POLICY`, `UNKNOWN_TRUST_LEVEL`, `UNKNOWN_INGEST_MODE`, `LICENSE_NOT_ALLOWED`, `INSECURE_URL`, `INVALID_PATH` |
+| Lock input | `LOCK_NOT_FOUND`, `LOCK_READ_FAILED`, `LOCK_TOO_LARGE`, `LOCK_INVALID_ENCODING`, `LOCK_MALFORMED_JSON` |
+| Lock schema | `LOCK_UNKNOWN_FIELD`, `LOCK_MISSING_FIELD`, `LOCK_INVALID_FIELD`, `LOCK_DUPLICATE_SOURCE_ID`, `LOCK_SOURCE_UNKNOWN`, `LOCK_SOURCE_MISSING`, `LOCK_SNAPSHOT_MISSING` |
+| Content verification | `SYMLINK_NOT_ALLOWED`, `UNEXPECTED_ENTRY`, `CONTENT_MISSING`, `CONTENT_TOO_LARGE`, `CONTENT_INVALID_ENCODING`, `INTEGRITY_MISMATCH` |
+| Corpus resolution | `UNKNOWN_SOURCE` |
+
+Codes are stable; consumers match on `code`, never on the message. Messages
+never include an absolute host path.
+
+### 9.7 Limits and security rules
+
+| Limit | Value |
+| --- | --- |
+| Registry input | 256 KiB, 128 sources, 32 paths per source |
+| Lockfile input | 1 MiB, 128 sources, 256 files per source |
+| Strings / paths | 512 characters; titles 200; versions 128 |
+| Locked file | 16 MiB |
+| JSON nesting | 16 levels |
+
+- Registry and lockfile input is untrusted data. It is parsed into maps and
+  explicitly copied field by field into frozen objects; it is never
+  evaluated as code or as TOML/JSON expressions.
+- Hostile keys (`__proto__`, `constructor`, `prototype`) are rejected, and
+  duplicate JSON keys are detected before validation, so prototype pollution
+  is not possible.
+- Paths are POSIX-relative and confined: absolute paths, drive letters,
+  backslashes, NUL, control characters, `.`/`..` segments, snapshot escapes
+  and symlinks are rejected.
+- URLs must be public HTTPS URLs without credentials or non-default ports.
+- The package keeps zero production dependencies and uses only the Node
+  standard library.
+
+Not implemented here: network fetching, the maintainer ingestion workflow,
+snapshot storage, indexing, ranking, the CLI and MCP. They are tracked by
+their own milestone issues.
+
+## 10. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
