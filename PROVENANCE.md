@@ -87,9 +87,10 @@ maintainer ingestion workflow and reviewed as a diff.
   over a source's files sorted by POSIX path, recorded as `content_sha256`,
   where `mode` is `text` or `binary`. The aggregate binds the path, hash
   mode, normalized size and digest of every file.
-- Snapshot ID: `sha256:<hex>` over the canonical JSON manifest (sorted keys,
-  no insignificant whitespace, sorted unit list). The manifest includes unit
-  hashes, sizes, source IDs and pinned source versions.
+- Snapshot ID: `sha256:<hex>` over the canonical JSON manifest (sorted
+  object keys and no insignificant whitespace; arrays keep their order, and
+  the manifest builder sorts the unit and source lists). The manifest
+  includes unit hashes, sizes, source IDs and pinned source versions.
 - `meta.json` (creation time, tool version) is stored beside the manifest and
   is deliberately excluded from the snapshot ID. A snapshot's identity must
   not depend on when it was built.
@@ -101,9 +102,11 @@ snapshot is not queried.
 **Consistency is not authenticity.** The hashes in this document are
 unkeyed. A lockfile that matches its content proves integrity relative to
 the recorded digests, not authorship: anyone who can rewrite both the
-lockfile and the content can produce a consistent pair. Authenticity comes
-from trusted distribution, signatures and the content-addressed snapshot
-identity defined in later milestones, never from the hash comparison alone.
+lockfile and the content can produce a consistent pair. The
+content-addressed snapshot identity is implemented (see API.md §10) and
+catches accidental or naive tampering, but it is unkeyed: authenticity still
+requires trusted distribution and signatures, which are later milestones.
+Identity alone is never proof of authorship.
 
 ## 5. Update and review flow
 

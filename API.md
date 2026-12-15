@@ -725,6 +725,9 @@ every source, normalizes the manifest, and stages it:
    fsync'd bottom-up.
 4. The staged tree is fully verified (ID, units, provenance).
 5. Only then is it renamed to `<store>/sha256-<hex>/` and the store fsync'd.
+   `commitSnapshot` re-verifies the staged tree against the expected ID
+   immediately before the rename, so a caller-supplied `StagedSnapshot`
+   cannot publish forged content.
 
 A failure removes the staging tree. A killed process may leave an ignored
 staging directory but never a partial snapshot under a final ID. An existing
@@ -739,7 +742,9 @@ the losers verify the winner.
 
 - `manifest.json` is read without following symlinks, decoded strictly and
   parsed with duplicate/depth/size limits; it must match the schema and be
-  byte-for-byte canonical.
+  byte-for-byte canonical. The open is non-blocking (`O_NONBLOCK` where the
+  platform defines it), so a FIFO or device is rejected by `fstat` instead
+  of hanging the verifier.
 - The ID is recomputed from the manifest; `expectedId` and a `sha256-<hex>`
   directory name must agree.
 - The directory tree must contain exactly `manifest.json`, the units and,

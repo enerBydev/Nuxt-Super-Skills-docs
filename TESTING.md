@@ -187,6 +187,7 @@ ends at the retrieved context.
 | Secret leakage | Fixture with fake token patterns is detected by the scanner and redacted in logs |
 | MCP abuse | Unknown tool, wrong types, concurrent flood, timeout |
 | Update tampering | Modified manifest, unit, source pin and extra file are rejected |
+| Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
 
 Fake secrets are constructed at test time and never resemble a live credential.
 
