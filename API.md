@@ -261,6 +261,10 @@ once and defaults to `skill`.
   and a corrupt session or snapshot is exit 4. `--snapshot <id>` must agree
   with the session pin (`SESSION_SNAPSHOT_MISMATCH`, exit 4): the command
   never switches to another snapshot.
+- A symlinked entry under the pinned snapshot directory is refused as
+  `SESSION_SYMLINK_NOT_ALLOWED` (exit 4) and the message names
+  `.nuxt-skills/session.json`, not the store entry: the pin is what cannot be
+  trusted (see §11.8).
 - Human output is one line per item in the same order as the JSON array;
   `--json` emits one schema-version-1 success envelope with
   `command: "list"`, `snapshotId` and `data: { kind, items }`.
@@ -294,10 +298,16 @@ Filters are ANDed with each other and with the query's `skill:`/`source:`
 filters. They are applied before scoring, ranking and `--limit`, so a filter
 can only remove results and never reorders the survivors; collection
 statistics always come from the complete index (section 13.6). A filter that
-matches nothing returns an empty list, not an error. The ranking layer carries
-one source label per document, so `--source` labels every document whose
-pinned unit cites that source; the displayed `source` is always the
-document's first sorted source ID.
+matches nothing returns an empty list, not an error.
+
+The `source:` query filter and the `--source` flag have identical exact
+semantics: a document matches only when it cites every required source, so a
+multi-source document matches each of its sources and two different required
+sources are an AND that usually matches nothing. Because the ranking layer
+carries one source label per document, the CLI resolves the source dimension
+itself (documents that do not cite every required source are excluded before
+scoring and limiting, and the survivors are labelled for the core filter).
+The displayed `source` is always the document's first sorted source ID.
 
 The command builds the index from every pinned text document (one chunk per
 document, ordinal 0, whole stored text, until the core exposes heading-aware
@@ -360,9 +370,13 @@ Output:
   `citation:` line per source, the content hash, a `---` separator and the
   unmodified content.
 - Exit codes: 0 success; 2 malformed ID or arguments; 3 unknown document or
-  chunk (the message carries the offending ID); 4 corrupt session/snapshot,
-  pin mismatch, missing or blocked licence, or a provenance failure; 5
-  missing session or snapshot.
+  chunk (the message carries the offending ID, abbreviated with `…` when it
+  is longer than 80 code points); 4 corrupt session/snapshot, pin mismatch,
+  missing or blocked licence, or a provenance failure; 5 missing session or
+  snapshot.
+- Every echoed ID is sanitized and bounded before it reaches a message, so a
+  long but grammatically valid ID can never push the JSON envelope past its
+  message limit.
 - `--max-tokens` is not accepted: `get` never truncates content. Use
   `search --max-tokens` for a budgeted context and then `get` the packed
   chunk IDs.
@@ -1258,6 +1272,10 @@ label, a field and machine-readable details.
   behavior is not claimed until the M4 CI matrix runs.
 - `loadSession` checks that the pinned snapshot is installed and confined, not
   every unit hash; use `verifySnapshot`/`verify` for full content verification.
+- A symlinked entry under the pinned snapshot directory is reported as
+  `SESSION_SYMLINK_NOT_ALLOWED` with `path` `.nuxt-skills/session.json`
+  (exit 4), because the session layout is the thing that cannot be trusted;
+  the message does not name the offending store entry.
 
 ## 12. Tokenizer and inverted index (`@nuxt-skills/core`, implemented)
 
@@ -1557,6 +1575,9 @@ value        := 1..N non-whitespace characters
   `--skill` / `--source` CLI flags and the `skill` / `source` MCP inputs.
   Each field may appear at most once; a repeated field is
   `QUERY_DUPLICATE_FILTER`, never an implicit union or intersection.
+  `rankIndex` carries one source label per document; the CLI resolves
+  multi-source documents for both the flag and the query filter with the
+  same exact semantics (API §4.3).
 - **Empty query.** Empty or whitespace-only text is valid and parses to no
   terms and no filters.
 - **Rejected operators.** Quoted phrases (`"`), negation or required-term

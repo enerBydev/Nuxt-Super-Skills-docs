@@ -178,7 +178,12 @@ Per package:
   session/snapshot and a different valid snapshot swapped under the pin (4),
   filter combinations applied before limiting, the `--max-tokens`
   one-token-short boundary, byte-identical repeats, envelope validation, no
-  host paths and human/JSON agreement.
+  host paths and human/JSON agreement. Boundary-length IDs (80/81/510/511/512
+  characters as document, `#0`, large ordinal and malformed chunk) assert a
+  valid envelope on every error form; `source:` query filters are pinned equal
+  to `--source` flags for multi-source documents and two different sources are
+  pinned as an AND; and a symlinked pinned snapshot directory is pinned as
+  `SESSION_SYMLINK_NOT_ALLOWED` (exit 4, session path in the message).
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 
