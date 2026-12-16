@@ -448,6 +448,15 @@ corpus root, absolute paths or a stack trace.
   classified as `SYMLINK_NOT_ALLOWED`.
 - UTF-8 is decoded strictly; invalid sequences and NUL bytes are rejected.
   CRLF and CR are normalized to LF.
+- Unpaired UTF-16 surrogates are rejected as `INVALID_ENCODING`: they are
+  not valid UTF-8 and a snapshot write would silently replace them with
+  U+FFFD, storing different bytes than were parsed.
+- Frontmatter scalars reject C0 controls, DEL and C1 controls (U+0080-U+009F,
+  which includes the terminal CSI introducer U+009B). The inert body keeps
+  them as data.
+- Corpus documents are re-opened with `O_NOFOLLOW|O_NONBLOCK` and `fstat`ed
+  before reading, so a component swapped for a symbolic link or a FIFO after
+  the directory walk can neither escape the root nor block the load.
 - The package keeps zero production dependencies and uses only the Node
   standard library.
 
@@ -825,6 +834,16 @@ never include an absolute host path.
 - Snapshot content and manifests are untrusted. Paths are POSIX-relative and
   confined; absolute paths, drive letters, backslashes, NUL, control
   characters, `.`/`..`, symlinks and escapes are rejected.
+- A filesystem root is still a root: every child of `/` (or of a Windows
+  drive root) is confined normally instead of being rejected by a
+  double-separator prefix check.
+- `readFileNoFollow` opens with `O_NOFOLLOW|O_NONBLOCK`, `fstat`s the
+  descriptor and rejects anything that is not a regular file. A Unix socket
+  (`ENXIO`), a device (`ENODEV`) and a FIFO are `NOT_REGULAR_FILE`; a
+  FIFO or socket named `manifest.json` is therefore `SNAPSHOT_MANIFEST_INVALID`
+  and can never hang or be read.
+- Manifest strings, `meta.json` fields and path segments reject C1 controls
+  as well as C0 and DEL.
 - Writes are exclusive and fsync'd; nothing is published before full
   verification.
 - **Consistency is not authenticity.** The hashes are unkeyed: a verified
