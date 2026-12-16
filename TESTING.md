@@ -259,10 +259,12 @@ Limitations:
 
 | Threat | Test |
 | --- | --- |
-| Path traversal | `../../etc/passwd`, encoded separators, Windows drive paths, UNC paths |
-| Symlink escape | Symlink in snapshot points outside root; resolution rejects |
-| Malicious content | Injected instructions, script tags, huge lines, NUL bytes |
-| Oversized input | Query, request body, resource and archive limits |
+| Path traversal | `../../etc/passwd`, `..\`, mixed separators, Windows drive paths, UNC paths (`\\server\share`, `//server/share`), device namespaces, `file:` URLs, encoded forms (`%2e%2e`, double encoding) that reach the parser literally, NUL and control characters, overlong paths and segments |
+| Symlink escape | File, directory and parent symlinks pointing outside the root, dangling links and links that stay inside; every case is rejected and no read or write follows the link |
+| Special files | FIFO, Unix socket and device as a corpus entry, registry input, session file, manifest or unit: rejected without blocking, verified with bounded subprocesses where an open could block |
+| Hardlink | A hardlinked document keeps corpus-relative metadata and is never written back; path confinement cannot distinguish a hardlink from a regular file (documented limitation) |
+| Malicious content | Injected instructions, script tags and event handlers, `data:`/`javascript:` URLs, template syntax (`{{ }}`, `${}`, `<%= %>`, `{% %}`, `#{}`), shell substitutions, `eval`/`Function`/`import()`/`require()` text, fake frontmatter and C1/ANSI/bidi controls: preserved verbatim as inert text, with global, file, network and environment canaries |
+| Oversized input | Query, request body, resource and archive limits; content documents (256 KiB), frontmatter (16 KiB / 128 lines), scalars, lists, registry (256 KiB), lockfile (1 MiB), manifest (8 MiB), session (64 KiB), index (64 MiB), tokenizer (1 MiB), JSON nesting (32; registry 16; index 16), and absurd single lines without a newline |
 | Secret leakage | Fixture with fake token patterns is detected by the scanner and redacted in logs |
 | MCP abuse | Unknown tool, wrong types, concurrent flood, timeout |
 | Update tampering | Modified manifest, unit, source pin and extra file are rejected |
@@ -270,6 +272,12 @@ Limitations:
 | Concurrent activation | Readers observe only complete session documents while activations race; the final file is one valid session and no temporary file remains |
 | Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
 | Provenance spoofing | Unknown source ID never falls back to another record; prototype-named IDs resolve through `Map`, never the prototype chain; a content helper refuses to emit content without a usable licence |
+
+`packages/core/test/security.test.mjs` is the adversarial cross-module suite. It is independent of the per-module contract tests: every hostile value is fed to the real public entry points against the built JavaScript, and each finding fixed by the hardening issue keeps one regression test. Its mutation baseline reverts each fix in a temporary copy and requires the suite to fail.
+
+Limits are exact and fail closed: a document at 256 KiB is accepted and one byte more is rejected; frontmatter stops at 16 KiB or 128 lines; registry at 256 KiB, lockfile at 1 MiB, manifest at 8 MiB, session at 64 KiB and tokenizer input at 1 MiB UTF-16 code units; paths are limited to 512 characters and 64 source IDs per unit. JSON nesting is 32 levels in general, 16 for the registry and index.
+
+Known limitations: Unix socket paths are limited by the operating system, so the suite binds them in a short directory and moves the entry into place; hardlinks are indistinguishable from regular files; a concurrent local attacker that can replace a parent directory between the component walk and the read is outside the threat model (Node exposes no `openat`); Windows and macOS runtime behavior is not exercised by the Linux CI. Content is inert data, not a sanitizer: a host that renders Markdown as HTML must sanitize it itself.
 
 Fake secrets are constructed at test time and never resemble a live credential.
 

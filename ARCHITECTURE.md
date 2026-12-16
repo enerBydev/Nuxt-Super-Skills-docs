@@ -325,6 +325,18 @@ trusted code: core, CLI, MCP server
   configuration files and session documents are untrusted: they are parsed
   strictly (explicit fields, duplicate and prototype keys rejected, bounded
   size) before use.
+- Filesystem access is confined in layers: lexical resolution, a component
+  walk with `lstat` that refuses every symbolic link, and a final
+  `O_NOFOLLOW|O_NONBLOCK` open plus `fstat` before reading. FIFOs, sockets and
+  devices are therefore rejected instead of blocking or being read. Writes are
+  exclusive (`O_CREAT|O_EXCL|O_NOFOLLOW`), fsync'd and published by atomic
+  rename. Hardlinks are indistinguishable from regular files by path
+  confinement, and a concurrent attacker who can replace a parent directory
+  between the walk and the read is outside the threat model because Node
+  exposes no `openat`.
+- Every parser has explicit byte, count and nesting limits and fails closed:
+  hostile content is never partially accepted, and a rejected document never
+  yields a partial corpus, manifest or session.
 - The private documentation submodule is a separate trust domain and is never
   read by public builds.
 
