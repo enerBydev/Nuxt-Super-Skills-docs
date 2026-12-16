@@ -1523,9 +1523,9 @@ fit the budget but not what is left.
 {
   "packVersion": "pack-v1",
   "maxTokens": 128,
-  "usedTokens": 101,
-  "remainingTokens": 27,
-  "totalHits": 5,
+  "usedTokens": 23,
+  "remainingTokens": 105,
+  "totalHits": 1,
   "packedCount": 1,
   "reason": "PACKED",
   "packed": [
@@ -1539,21 +1539,14 @@ fit the budget but not what is left.
       "sourcePriority": 200,
       "sourceIds": ["nuxt-docs", "vue-router-docs"],
       "licence": "MIT",
-      "contentTokens": 74,
-      "overheadTokens": 27,
-      "totalTokens": 101,
-      "overhead": { "chunkId": 9, "licence": 1, "sourceIds": 5, "separators": 3 },
-      "text": "chunk text, complete"
+      "contentTokens": 5,
+      "overheadTokens": 18,
+      "totalTokens": 23,
+      "overhead": { "chunkId": 7, "licence": 1, "sourceIds": 7, "separators": 3 },
+      "text": "Pages map files to routes."
     }
   ],
-  "skipped": [
-    {
-      "chunkId": "sources/nuxt-docs/docs/routing.md#1",
-      "totalTokens": 140,
-      "remainingTokens": 27,
-      "reason": "BUDGET_EXHAUSTED"
-    }
-  ]
+  "skipped": []
 }
 ```
 
@@ -1582,7 +1575,7 @@ produces byte-identical output across processes, locales and time zones.
 | Budget (`maxTokens`) | 1–32000 (the CLI range is 64–32000) |
 | Hits per call | 50 |
 | Source IDs per chunk | 64 |
-| Identifier, source ID or licence | 512 characters |
+| Identifier, source ID or licence | 512 UTF-16 code units |
 | Chunk text | 1048576 UTF-16 code units |
 
 ### 14.8 Errors
