@@ -117,8 +117,9 @@ Per package:
   equivalence with preserved originals, acronym/digit/Unicode/path/URL cases,
   stopword policy, empty/huge/hostile inputs, stable posting order,
   byte-identical rebuilds, file-order independence, canonical serialization,
-  duplicate documents, malformed payloads, limits, ID verification,
-  reconstruction and lookups) are implemented in M1.
+  duplicate documents, malformed payloads, limits (including astral term
+  lengths measured in code points and the index-wide chunk count), ID
+  verification, reconstruction and lookups) are implemented in M1.
   Query parsing, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.

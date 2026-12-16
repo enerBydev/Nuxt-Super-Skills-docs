@@ -1081,6 +1081,10 @@ versioned with `TOKENIZER_VERSION`. It is applied only when `mode` is
 | Term length | 128 code points | Longer terms are truncated at a code point boundary |
 | Input length | 1 048 576 UTF-16 code units | `TOKENIZER_INPUT_TOO_LARGE`; never truncated |
 
+The term limit is always measured in Unicode code points, never UTF-16 code
+units: the tokenizer truncates by code point and the index parser applies the
+same measure, so a 128-code-point astral term (256 UTF-16 units) is valid.
+
 ### 12.6 Inverted index schema
 
 `buildInvertedIndex` accepts chunk records. The chunker itself is a later
@@ -1174,7 +1178,7 @@ never include a host path.
 
 | Limit | Value |
 | --- | --- |
-| Chunks per index | 4 096 |
+| Chunks per index | 4 096 (per document and index-wide, on build and parse) |
 | Documents per index | 2 048 |
 | Terms per index | 65 536 |
 | Postings per index | 131 072 |
@@ -1200,6 +1204,15 @@ never include a host path.
 - Case mapping and NFKC use the Unicode data of the running Node.js.
   `TOKENIZER_VERSION` pins this algorithm and the test matrix covers Node 22
   and 24; a runtime that changes a mapping requires a version review.
+- Segmentation classifies the original code points before normalization, so a
+  compatibility symbol that NFKC would expand to letters (for example U+338F
+  `㎏`) is a separator and contributes no term. `5 ㎏` indexes `5`; `5 kg`
+  indexes `5` and `kg`. Recovering such symbols would need an offset-mapping
+  layer that keeps `original` exact.
+- `parseIndex` verifies that token positions partition each chunk, but two
+  terms can exchange positions without changing the multiset. That semantic
+  forgery is not detected by the parser; `reconstructIndex` against the
+  source chunks catches it.
 - Chunking, persistence of the index in snapshots, query syntax, BM25
   ranking, packing, filters and the CLI/MCP surfaces are later issues.
 - Positions are token indices; snippet character offsets come from the token
