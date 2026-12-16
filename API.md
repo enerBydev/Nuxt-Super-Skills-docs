@@ -2,10 +2,13 @@
 
 Status: **mixed**. The `@nuxt-skills/core` content model (section 8), the
 source registry and lockfile (section 9), the immutable snapshot store
-(section 10), configuration and session pinning (section 11) and the
-tokenizer and inverted index (section 12) are implemented and tested. The CLI and MCP surfaces remain planned: this file is
-the M0 contract proposal for them and they are not implemented yet. When M2
-and M3 land, those sections are updated with verified behavior.
+(section 10), configuration and session pinning (section 11), the tokenizer
+and inverted index (section 12), query parsing and BM25 ranking (section 13),
+token-budget packing (section 14) and provenance resolution and citations
+(section 15) are implemented and tested. The CLI and MCP surfaces remain
+planned: this file is the M0 contract proposal for them and they are not
+implemented yet. When M2 and M3 land, those sections are updated with
+verified behavior.
 
 ## 1. Conventions
 
@@ -37,6 +40,11 @@ and M3 land, those sections are updated with verified behavior.
 Exit code 1 never hides a known class: errors are mapped to the most specific
 code. Messages are actionable and never print a stack trace unless
 `NUXT_SKILLS_DEBUG=1`.
+
+The provenance core resolves an unknown source ID to code 4 (`INTEGRITY`),
+not 3 (`NOT_FOUND`): an answer that cannot be attributed is invalid. The
+generic table keeps 3 for a plain lookup miss; the CLI `source` command's
+final mapping is decided with the CLI (section 15.5).
 
 ## 3. JSON envelope
 
@@ -1616,7 +1624,156 @@ the normal test compares the whole file byte for byte.
   chunk can be included after a higher-ranked one was skipped.
 - Snippet extraction, citation formatting, CLI/MCP rendering, index
   persistence and provenance resolution are later issues.
-## 15. Related documents
+## 15. Provenance resolution and citations (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for resolving one source ID against a
+validated registry plus lockfile or snapshot pins, producing the canonical
+record and a stable citation, and returning content only with its licence.
+CLI/MCP rendering and derived-unit listing are later issues.
+
+### 15.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `resolveSource(id, { registry, pins })` | Resolve one source to its canonical record; `pins` is `lock.sources` or `snapshot.sources` |
+| `serializeSourceProvenance(record)` | Compact JSON record in the fixed field order below |
+| `formatSourceCitation(record)` | Canonical one-line citation |
+| `parseSourceCitation(text)` | Strict parser that only accepts canonical citations |
+| `formatCitedContent(record, content)` | Content plus its citation and licence, fail closed |
+| `provenanceExitCode(error)` | Exit code for a known error (1 when unexpected) |
+| `ProvenanceError`, `isProvenanceError(value)` | Typed error and narrowing helper |
+| `PROVENANCE_ERROR_CODES`, `PROVENANCE_ERROR_EXIT_CODES`, `PROVENANCE_EXIT_CODES` | Frozen code tuple and documented exit-code tables |
+| `PROVENANCE_LIMITS`, `PROVENANCE_CITATION_VERSION` | Hard limits and the citation version tag |
+| `PROVENANCE_RECORD_FIELDS`, `PROVENANCE_CITATION_FIELDS` | Frozen field-order tuples |
+| `SourceProvenance`, `CitedContent`, `ProvenancePin`, `ProvenanceInput` | Domain types |
+
+### 15.2 Record
+
+A record has exactly eight fields, always in this order:
+
+```text
+id · title · url · version · commit · licence · retrievedAt · contentSha256
+```
+
+| Field | Origin | Rule |
+| --- | --- | --- |
+| `id` | registry | Lowercase slug, at most 64 characters |
+| `title` | registry | Non-empty trimmed text, at most 200 characters |
+| `url` | registry | Canonical public HTTPS URL, as in section 9.2 |
+| `version` | pin | Non-empty trimmed text, at most 128 characters |
+| `commit` | pin | Full 40-hex commit, or `null` without a repository |
+| `licence` | registry `license` | SPDX-shaped expression, at most 128 characters |
+| `retrievedAt` | pin | Real ISO-8601 calendar date (`YYYY-MM-DD`) |
+| `contentSha256` | pin | 64 lowercase hexadecimal characters |
+
+`serializeSourceProvenance` emits exactly those fields as compact JSON in
+that order, with no trailing newline:
+
+```json
+{"id":"nuxt-docs","title":"Nuxt documentation","url":"https://nuxt.com/docs","version":"4.2.0","commit":"4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0","licence":"CC-BY-4.0","retrievedAt":"2026-12-01","contentSha256":"842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c"}
+```
+
+`resolveSource` revalidates every registry entry and pin in the context, not
+only the requested one. It validates the registry fields a record exposes
+(`id`, `title`, `url`, `license`), the registry identity coherence
+(`sources` sorted and unique, `sourceIds` matching in order) and every pin
+field it consumes. The registry parser (section 9) remains the owner of the
+rest of the declaration schema. An unknown ID never falls back to another
+source and a declared source without a pin never returns partial metadata.
+
+### 15.3 Citation
+
+The citation is one line with a fixed field order:
+
+```text
+nuxt-skills-source-v1 | id=<id> | title=<title> | url=<url> | version=<version> | commit=<commit|none> | licence=<licence> | retrieved=<YYYY-MM-DD> | content=sha256:<contentSha256>
+```
+
+A source without a repository renders `commit=none`. A literal backslash is
+escaped as `\\` and a literal pipe as `\|`; every other character is emitted
+verbatim. Example:
+
+```text
+nuxt-skills-source-v1 | id=nuxt-docs | title=Nuxt documentation | url=https://nuxt.com/docs | version=4.2.0 | commit=4d3b1f0c9a8e7d6c5b4a39281706f5e4d3c2b1a0 | licence=CC-BY-4.0 | retrieved=2026-12-01 | content=sha256:842b9dd891e339712fe5fc9ac0db07293e026a922f5021a5aa383816ae72d21c
+```
+
+`parseSourceCitation` rejects a wrong version tag, missing, extra,
+duplicated or reordered fields, invalid escapes, invalid values and any text
+that is not byte-identical to the canonical serialization of the record it
+parses. `parseSourceCitation(formatSourceCitation(record))` round-trips to an
+equal record and re-formats to the same bytes.
+
+### 15.4 Content and licence fail-closed
+
+`formatCitedContent(record, content)` returns a frozen
+`{ citation, licence, content, text }` where `text` is the citation, one LF
+and the content unchanged. Content is never returned without a usable
+licence:
+
+| Condition | Error | Exit |
+| --- | --- | --- |
+| Licence missing, `null`, empty or blank | `PROVENANCE_LICENCE_MISSING` | 4 |
+| Licence classified as blocked (unknown, proprietary) | `PROVENANCE_LICENCE_BLOCKED` | 4 |
+| Content is not a string or contains NUL | `PROVENANCE_CONTENT_INVALID` | 2 |
+| Content exceeds 1 048 576 UTF-16 code units | `PROVENANCE_CONTENT_TOO_LARGE` | 2 |
+
+### 15.5 Error codes and exit codes
+
+| Code | Exit | Meaning |
+| --- | --- | --- |
+| `PROVENANCE_INPUT_INVALID` | 2 | Malformed source ID or resolution context |
+| `PROVENANCE_SOURCE_UNKNOWN` | 4 | The ID is not declared; `sourceId` and the message carry the offending ID |
+| `PROVENANCE_REGISTRY_INVALID` | 4 | Malformed registry, entry, URL or identity coherence |
+| `PROVENANCE_PIN_INVALID` | 4 | Malformed pin, or a pin without a registry source |
+| `PROVENANCE_PIN_MISSING` | 4 | A declared source has no pinned entry |
+| `PROVENANCE_PIN_DUPLICATE` | 4 | The same source ID is pinned twice |
+| `PROVENANCE_RECORD_INVALID` | 4 | Record shape, field, value or key is invalid |
+| `PROVENANCE_CITATION_INVALID` | 4 | Citation is not canonical or not parseable |
+| `PROVENANCE_LICENCE_MISSING` | 4 | Content requested without a licence |
+| `PROVENANCE_LICENCE_BLOCKED` | 4 | Content requested under a blocked licence |
+| `PROVENANCE_CONTENT_INVALID` | 2 | Content is not a valid text argument |
+| `PROVENANCE_CONTENT_TOO_LARGE` | 2 | Content exceeds the documented limit |
+
+Codes are stable; consumers match on `code`, never on the message. Messages
+never include an absolute host path or environment data.
+
+### 15.6 Limits and security rules
+
+| Limit | Value |
+| --- | --- |
+| Source ID | 64 characters |
+| Title | 200 characters |
+| URL | 512 characters |
+| Version / licence | 128 characters each |
+| Registry sources / pins | 128 each |
+| Citation | 4 096 characters |
+| Content | 1 048 576 UTF-16 code units |
+
+- Registry and pins are untrusted input. They are validated field by field
+  into frozen values and never evaluated.
+- Hostile keys (`__proto__`, `constructor`, `prototype`) are rejected in registry and pin IDs and in records; lookups use `Map`, never prototype chains.
+- URLs must be canonical public HTTPS URLs without credentials or ports.
+- The module reads no clock, locale, environment variable, current directory
+  or home directory. Output contains only validated registry and pin values,
+  and string comparison is UTF-16 code-unit order, never `localeCompare`.
+- A record or citation with an extra, missing, non-enumerable or symbol key
+  is rejected; a value over a limit is rejected whole, never truncated.
+
+### 15.7 Limitations
+
+- Provenance does not read files, verify locked content or list the units
+  derived from a source. Callers pass a registry and pins they already
+  loaded and verified; `verifyLockedContent` (section 9.5) remains the
+  content-integrity check.
+- The CLI and MCP renderers are later issues. This section fixes the core
+  record, citation and fail-closed content contract they must consume.
+- Hashes are unkeyed. A consistent record proves integrity relative to the
+  locked digests, not authenticity; signatures and trusted distribution are
+  later milestones.
+- The citation is a machine-stable one-line format, not a final
+  human-prose bibliography.
+
+## 16. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`, `REQ-F-018`)

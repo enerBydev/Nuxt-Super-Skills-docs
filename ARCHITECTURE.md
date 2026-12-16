@@ -105,12 +105,12 @@ may import core and interface entry points but not the reverse.
 | `query` | Parse a query, retrieve candidates and apply filters |
 | `ranking` | Versioned BM25-style scoring with stable tie-breakers |
 | `pack` | Fit ranked chunks into a token budget with provenance overhead (implemented) |
-| `provenance` | Resolve source records into citations and metadata |
+| `provenance` | Resolve source records into canonical citations and licence-bearing content (implemented) |
 | `observability` | Structured local logs, metrics and spans with redaction |
 | `fs-safe` | Confined path resolution, size limits and symlink policy |
 | `json` | Canonical JSON serialization for hashes and output |
 
-`config`, `session`, `tokenizer`, `index-builder`, `query`, `ranking` and `pack` are implemented in M1.
+`config`, `session`, `tokenizer`, `index-builder`, `query`, `ranking`, `pack` and `provenance` are implemented in M1.
 Paths: home `<OS home>/.nuxt-skills`, user config `<home>/config.toml`,
 project config `<project>/nuxt-skills.toml`, session
 `<project>/.nuxt-skills/session.json` and snapshot store

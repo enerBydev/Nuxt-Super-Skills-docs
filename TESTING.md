@@ -6,8 +6,9 @@ content model for skills and references, the source registry and lockfile
 with SHA-256 hashing and locked-content verification, the immutable
 snapshot store with canonical JSON, atomic staging and full verification,
 configuration resolution with project-local session pinning, the
-deterministic tokenizer and inverted index, and the strict query parser with
-versioned BM25 ranking.
+deterministic tokenizer and inverted index, the strict query parser with
+versioned BM25 ranking, token-budget packing and provenance resolution with
+stable citations.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -32,7 +33,7 @@ planned for M1–M4.
 | Layer | What it proves | Speed | Runs |
 | --- | --- | --- | --- |
 | Documentation audit | Manifests, links, IDs, placeholders, submodule mapping | Fast | Every change |
-| Unit | Pure core functions: tokenizer, ranking, packing, hashing, path safety | Fast | Every change |
+| Unit | Pure core functions: tokenizer, ranking, packing, provenance, hashing, path safety | Fast | Every change |
 | Integration | CLI/MCP with a real temporary snapshot store | Medium | Every change |
 | Contract | CLI JSON schemas, MCP tool/resource schemas, registry schema | Medium | Every change |
 | Determinism | Byte-identical output across environments and repetitions | Medium | Every change |
@@ -130,7 +131,14 @@ Per package:
   no truncation, zero-chunk reason codes, duplicate and malformed
   budgets/hits/contents, empty inputs, insertion-order and locale
   independence with child processes and the byte-identical golden fixture)
-  are implemented in M1. Provenance resolution is planned.
+  and provenance resolution (every record field from the real fixture
+  registry/lockfile, snapshot-shaped pins, unknown ID with the offending ID
+  and no fallback, missing/duplicate/orphan pins, malformed registry entries,
+  prototype keys without pollution, oversized inputs, exact citation bytes,
+  escaping and round-trip, malformed citations, `localeCompare` independence,
+  cross-process byte stability under different LANG/LC_ALL/TZ,
+  absolute-path/environment leakage, licence fail-closed content,
+  multi-source citations and content validation) are implemented in M1.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
@@ -176,6 +184,9 @@ the temp tree, atomic rename, idempotent install).
 - Index: schema and tokenizer versions, sorted and unique documents, terms
   and postings, position partition, aggregate stats, canonical envelope and
   the content-derived ID (implemented in M1; see [API.md](API.md) §12).
+- Provenance: the canonical eight-field record, fixed field order of the
+  citation, canonical escaping, round-trip and the frozen error-to-exit-code
+  table (implemented in M1; see [API.md](API.md) §15).
 
 ## 7. End-to-end tests
 
@@ -198,8 +209,9 @@ Method:
 - Run the same query three times in one process and in three processes.
 - Vary `TZ` (UTC, America/Los_Angeles), `LANG`/`LC_ALL` (C, es_ES.UTF-8,
   tr_TR.UTF-8) and file creation order.
-- The tokenizer and index suites already do this for their outputs: child
-  processes with different locales and time zones must emit identical bytes.
+- The tokenizer, index, packing and provenance suites already do this for
+  their outputs: child processes with different locales and time zones must
+  emit identical bytes.
 - Compare raw bytes, not parsed objects.
 - Include `search`, `get`, packed output and MCP tool responses.
 - Assert that scores are rounded and ordering tie-breakers are applied.
@@ -221,6 +233,7 @@ ends at the retrieved context.
 | Session tampering | Duplicate/prototype keys, unknown fields, symlinked file or directory, forged config paths, config-hash mismatch and a pin that disagrees with an explicit override are rejected; a corrupt file never falls back |
 | Concurrent activation | Readers observe only complete session documents while activations race; the final file is one valid session and no temporary file remains |
 | Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
+| Provenance spoofing | Unknown source ID never falls back to another record; prototype-named IDs resolve through `Map`, never the prototype chain; a content helper refuses to emit content without a usable licence |
 
 Fake secrets are constructed at test time and never resemble a live credential.
 
