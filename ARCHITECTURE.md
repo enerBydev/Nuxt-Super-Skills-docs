@@ -154,7 +154,13 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
 
 - `@nuxt-skills/cli` installs the `nuxt-skills` binary. Commands are listed
   in API.md. The CLI owns argument parsing, human rendering, JSON output and
-  exit codes; business logic stays in core.
+  exit codes; business logic stays in core. M2-001 implements the skeleton
+  (API.md §4.0): strict parsing of the global options with input bounds, the
+  versioned JSON envelope and its structural validator, human help/version/
+  error rendering and the single frozen 0–6 exit-code table with a total
+  mapping from the error classes. A static policy test proves the skeleton
+  imports only Node builtins and its own modules, so no retrieval logic can
+  live in it. Commands are added by the later M2 issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation.

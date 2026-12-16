@@ -9,6 +9,10 @@ configuration resolution with project-local session pinning, the
 deterministic tokenizer and inverted index, the strict query parser with
 versioned BM25 ranking, token-budget packing and provenance resolution with
 stable citations.
+M2-001 adds the CLI skeleton tests: the argument grammar and bounds, the
+versioned JSON envelope and its drift mutations, the complete 0–6 exit-code
+mapping, a static import policy and the built binary executed as a real
+subprocess.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -151,7 +155,16 @@ Per package:
   twice with byte-identical output. Regenerate the contract only with
   `UPDATE_PUBLIC_API=1 PUBLIC_API_VERSION=<next>` after a documented
   version bump.
-- `cli`: argument parsing, exit-code mapping, output rendering.
+- `cli` (M2-001 skeleton, implemented): the parser table (defaults, every
+  global option, `--`, duplicate/missing/empty values, unknown options,
+  bounds, non-string argv, prototype names, immutability, JSON intent and
+  terminal-safe quoting), the frozen 0–6 table and total mapping from every
+  error class, envelope field order and schema drift mutations, a static
+  import policy that rejects retrieval/core imports, zero runtime
+  dependencies, and the built binary as a subprocess (`--help`,
+  `--version`, unknown command/option, streams, quiet, no-color,
+  determinism, no host values in JSON). Commands are added by later M2
+  issues.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 
@@ -182,7 +195,11 @@ the temp tree, atomic rename, idempotent install).
 
 - CLI: every command with `--json` validates against a JSON Schema kept with
   the API documentation; field order and absence of host-specific values are
-  asserted.
+  asserted. For the M2-001 skeleton (implemented), `validateEnvelope` in
+  `packages/cli/src/output.ts` is the schema version 1 validator and the
+  contract test asserts both valid envelopes and rejected drift (unknown
+  schema version, `data` plus `error`, unknown exit code, extra keys,
+  malformed snapshot ID).
 - MCP: `initialize`, `tools/list`, each `tools/call`, `resources/list` and
   `resources/read` validate against the protocol schema and the project's
   tool schemas.
@@ -339,6 +356,8 @@ npm run build                         # build @nuxt-skills/core
 npm test                              # build, then documentation and core tests
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
+npm test -w @nuxt-skills/cli           # CLI skeleton suite against the built binary
+node packages/cli/dist/main.js --help  # the built binary itself
 npm run docs:audit                    # documentation audit
 npm run docs:audit:public             # public-only audit used by CI
 npm run docs:audit:strict             # requires docs/internal
