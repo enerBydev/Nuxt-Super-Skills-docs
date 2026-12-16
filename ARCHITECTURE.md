@@ -159,8 +159,13 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   versioned JSON envelope and its structural validator, human help/version/
   error rendering and the single frozen 0–6 exit-code table with a total
   mapping from the error classes. A static policy test proves the skeleton
-  imports only Node builtins and its own modules, so no retrieval logic can
-  live in it. Commands are added by the later M2 issues.
+  imports only Node builtins, its own modules and the public core entry
+  point, so no retrieval logic can live in it. M2-002 adds `init` and
+  M2-003 adds `list`, `get` and `search` (API.md §4.2–4.4): they resolve the
+  session pin, verify exactly the pinned snapshot, read its units through
+  the core filesystem helpers, build the index and run the core query,
+  ranking, packing and provenance pipeline, then render human or JSON output.
+  Remaining commands are added by the later M2 issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation.

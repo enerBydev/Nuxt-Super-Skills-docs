@@ -88,9 +88,10 @@ contract tests.
 `@nuxt-skills/cli` builds the `nuxt-skills` binary from
 `packages/cli/src/main.ts`. M2-001 built the global surface:
 `--help`, `--version`, argument validation, the JSON envelope and the exit
-code mapping. M2-002 adds the first command, `init` (§4.1). The commands in
-4.2–4.11 are not implemented yet; running one exits 2 with
-`USAGE_UNKNOWN_COMMAND` until the M2 issue that owns it lands.
+code mapping. M2-002 adds `init` (§4.1) and M2-003 adds the snapshot read
+commands `list`, `search` and `get` (§4.2–4.4). The commands in 4.5–4.11 are
+not implemented yet; running one exits 2 with `USAGE_UNKNOWN_COMMAND` until
+the M2 issue that owns it lands.
 
 Grammar:
 
@@ -159,9 +160,9 @@ returned. At M2-001 the binary can only return 0 (help/version) and 2
 them, and the total mapping is unit-tested now.
 
 Limitations: `--home`, `--config`, `--snapshot` and `--quiet` are
-consumed by `init`; `--no-color` has no observable effect beyond acceptance
-because no command emits color; there is no shell completion and no
-interactive mode. npm links a workspace bin only when its target exists at
+consumed by `init` and by the read commands `list`, `get` and `search`;
+`--no-color` has no observable effect beyond acceptance because no command
+emits color; there is no shell completion and no interactive mode. npm links a workspace bin only when its target exists at
 install time, so after a fresh `npm ci` the guaranteed invocation is
 `node packages/cli/dist/main.js` (or
 `npm exec -w @nuxt-skills/cli -- nuxt-skills`); the `.bin` link appears when
@@ -232,35 +233,143 @@ Output:
   without `--force`, no snapshot; 4 corrupt snapshot or session integrity
   failure; 5 snapshot or store not installed; 1 unexpected write failure.
 
-### 4.2 `list`
+### 4.2 `list` (M2-003, implemented)
 
 ```text
-nuxt-skills list [--kind skill|source|snapshot] [--json]
+nuxt-skills list [--kind skill|source|document|snapshot] [--json]
 ```
 
-Lists installed skills, sources or snapshots from the pinned snapshot. Sorted
-lexicographically by ID.
+Lists what the session-pinned snapshot contains. It takes no positional
+argument. `--kind` is command-scoped (only `list` accepts it), may appear
+once and defaults to `skill`.
 
-### 4.3 `search`
+| `--kind` | Items, sorted by `id` in UTF-16 code-unit order |
+| --- | --- |
+| `skill` | Authored skill document: `{ id, name, role, sourceIds, licence }` |
+| `source` | Pinned upstream source: `{ id, url, version, commit, licence, retrievedAt, contentSha256, units }` |
+| `document` | Retrievable text unit: `{ id, kind, skill, sourceIds, licence }` |
+| `snapshot` | Exactly the pinned snapshot: one `{ id, unitCount, sourceCount, byteCount }` |
+
+- Document IDs are corpus-relative POSIX paths: `skills/<name>/SKILL.md`,
+  `references/<domain>/<topic>.md` and `sources/content/<source>/...`. The
+  snapshot's internal `content/` prefix is not shown.
+- `--kind document` lists every text unit of the snapshot. Registry and
+  lockfile units are plumbing, and binary units are not retrievable text:
+  neither is listed as a document. `units` in a source item counts every
+  locked unit of that source, binary files included.
+- Only the pinned snapshot is read. A missing session or snapshot is exit 5
+  and a corrupt session or snapshot is exit 4. `--snapshot <id>` must agree
+  with the session pin (`SESSION_SNAPSHOT_MISMATCH`, exit 4): the command
+  never switches to another snapshot.
+- Human output is one line per item in the same order as the JSON array;
+  `--json` emits one schema-version-1 success envelope with
+  `command: "list"`, `snapshotId` and `data: { kind, items }`.
+- Exit codes: 0 success; 2 unknown `--kind`, positional arguments or option
+  errors; 4 corrupt session/snapshot or pin mismatch; 5 missing session or
+  snapshot.
+
+### 4.3 `search` (M2-003, implemented)
 
 ```text
-nuxt-skills search <query> [--limit <n>] [--max-tokens <n>]
+nuxt-skills search <query...> [--limit <n>] [--max-tokens <n>]
                           [--skill <name>] [--source <id>] [--json]
 ```
 
-Returns ranked chunks with score (six decimals), document ID, chunk ID,
-source IDs and a snippet. `--max-tokens` additionally packs the result.
-Limits: query 512 code points, `--limit` 1–50 (default 10),
-`--max-tokens` 64–32000.
+Every positional token after `search` is joined with one space to form the
+query, so quoting is optional. The query grammar is section 13.2: 512 code
+points, `skill:`/`source:` filters, no phrases, negation or wildcards. At
+least one positional is required (`USAGE_QUERY_REQUIRED`), but an empty or
+whitespace-only query is valid and returns a deterministic empty list.
 
-### 4.4 `get`
+Options, all command-scoped and accepted at most once:
+
+| Option | Range | Default | Meaning |
+| --- | --- | --- | --- |
+| `--limit <n>` | integer 1–50 | 10 | Maximum ranked hits |
+| `--max-tokens <n>` | integer 64–32000 | none (no packing) | Pack the limited hits into this token budget |
+| `--skill <name>` | 1–512 printable characters | none | Only documents owned by this skill |
+| `--source <id>` | 1–512 printable characters | none | Only documents attributed to this source |
+
+Filters are ANDed with each other and with the query's `skill:`/`source:`
+filters. They are applied before scoring, ranking and `--limit`, so a filter
+can only remove results and never reorders the survivors; collection
+statistics always come from the complete index (section 13.6). A filter that
+matches nothing returns an empty list, not an error. The ranking layer carries
+one source label per document, so `--source` labels every document whose
+pinned unit cites that source; the displayed `source` is always the
+document's first sorted source ID.
+
+The command builds the index from every pinned text document (one chunk per
+document, ordinal 0, whole stored text, until the core exposes heading-aware
+chunking), runs the core BM25 ranking (section 13) and, with `--max-tokens`,
+the core packer (section 14) over the limited hits. Packing never truncates:
+a document that does not fit is skipped and reported.
+
+`--json` data is
+`{ query, filters: { skill, source }, rankingVersion, totalHits, limit, hits, pack }`.
+`totalHits` is the count after filters and before `--limit`; each hit is
+`{ chunkId, documentId, ordinal, score, skill, source, sourcePriority, sourceIds, licence }`;
+`pack` is `null` without `--max-tokens`, else the core pack result
+(`packVersion, maxTokens, usedTokens, remainingTokens, totalHits, packedCount, reason, packed, skipped`)
+where its `totalHits` is the number of limited hits offered to the packer.
+Scores are the core's rounded numbers; the human output prints six decimals.
+The human output is a header (`query`, `ranking ... total ... limit`), one
+line per hit and, when packed, the pack summary plus the text of every packed
+chunk.
+
+Snippets are not implemented: the core exposes no snippet API, so a hit
+carries IDs and provenance and `get <chunk-id>` returns the complete text.
+
+Exit codes: 0 success (including empty results); 2 invalid query or option
+(`USAGE_INVALID_LIMIT`, `USAGE_INVALID_MAX_TOKENS`, `USAGE_INVALID_FILTER`
+and the query codes of section 13.3); 4 corrupt session/snapshot or pin
+mismatch; 5 missing session or snapshot.
+
+### 4.4 `get` (M2-003, implemented)
 
 ```text
-nuxt-skills get <document-or-chunk-id> [--max-tokens <n>] [--json]
+nuxt-skills get <document-or-chunk-id> [--json]
 ```
 
-Returns a full document or a chunk. IDs are those returned by `search` and
-`list`. Never returns content from a snapshot other than the session's pin.
+Returns one document or chunk of the pinned snapshot.
+
+ID grammar: `<document-id>` or `<document-id>#<ordinal>`.
+
+- `<document-id>` is a corpus-relative POSIX path as emitted by
+  `list --kind document`: 1–512 characters, ASCII segments
+  `[A-Za-z0-9][A-Za-z0-9._-]*` (one leading dot allowed), no empty, `.` or
+  `..` segment, no backslash, drive letter or control character.
+- `<ordinal>` is canonical decimal (`0` or a non-zero digit followed by
+  digits) and at most a safe integer. Until the core exposes heading-aware
+  chunking every document has exactly one chunk, ordinal `0`.
+- The whole ID is at most 529 characters. An empty document part, `#`,
+  `#00`, `#1#2` and `#-1` are `USAGE_GET_ID_INVALID` (exit 2).
+- The chunk ID appends `#0` to the document ID, so a document ID longer
+  than 510 characters exceeds the core index chunk-ID limit (512) and
+  `search` cannot index it; `get` still retrieves it by document ID.
+
+Output:
+
+- `--json` data:
+  `{ id, documentId, chunkId, ordinal, kind, sourceIds, licence, citations, contentSha256, content }`.
+  `id` echoes the validated argument, `chunkId` and `ordinal` are `null` for a
+  document request, `citations` is the canonical section 15 citation of each
+  source ID in source ID order, `contentSha256` is the manifest hash of the
+  exact stored bytes and `content` is the complete stored UTF-8 text.
+- Human output: the document ID (and chunk ID), kind, licence, one
+  `citation:` line per source, the content hash, a `---` separator and the
+  unmodified content.
+- Exit codes: 0 success; 2 malformed ID or arguments; 3 unknown document or
+  chunk (the message carries the offending ID); 4 corrupt session/snapshot,
+  pin mismatch, missing or blocked licence, or a provenance failure; 5
+  missing session or snapshot.
+- `--max-tokens` is not accepted: `get` never truncates content. Use
+  `search --max-tokens` for a budgeted context and then `get` the packed
+  chunk IDs.
+
+No returned unit may come from another snapshot: the session pin is resolved
+and the snapshot is fully verified against it before any unit is read, and
+every read rechecks the unit hash and size.
 
 ### 4.5 `source`
 
