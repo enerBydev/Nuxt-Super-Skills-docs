@@ -257,6 +257,21 @@ Limits are constants in one module, tested, and may only change with a documente
   not by locale-aware word segmentation.
 - `search` and `get` results include `snapshotId` and `rankingVersion`;
   identical inputs must produce identical output.
+- The determinism suite (`packages/core/test/determinism.test.mjs`) runs the
+  complete offline pipeline (content, registry/lockfile, snapshot build and
+  verify, index, query/rank, pack, provenance citation) in separate child
+  processes under different `TZ`/`LANG`/`LC_ALL` values and over a corpus
+  copy written in shuffled order, then compares raw bytes and the snapshot and
+  index IDs.
+- Golden fixtures (`search-routing.json`, `pack-routing.json`,
+  `determinism-routing.json`) are reviewed artifacts. `UPDATE_GOLDEN=1`
+  writes a review diff under `reports/golden-review/` and fails;
+  `UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1` rewrites only after the diff is accepted,
+  and `ACCEPT_GOLDEN=1` alone is a usage error.
+- Limitations: runtime evidence is Linux-only (Windows is not claimed as
+  tested); the file-order scenario proves independence from creation order on
+  the host filesystem but cannot force every possible directory enumeration
+  order (the core sorts directory listings by contract).
 
 ## 7. Versioning
 
@@ -1607,8 +1622,10 @@ stores the pack result at budgets 128, 64, 32 and 1, plus one exact-boundary
 case (the first packed chunk's cost of the first query). Provenance records
 each corpus document's ID, origin, synthetic flag, SHA-256, parsed source IDs
 and licence, the pack/ranking/tokenizer versions, the policy, the budgets and
-the index ID. Regeneration is `UPDATE_GOLDEN=1 npm test -w @nuxt-skills/core`;
-the normal test compares the whole file byte for byte.
+the index ID. Regeneration uses the shared reviewed protocol from
+section 6: `UPDATE_GOLDEN=1 npm test -w @nuxt-skills/core` writes a review diff
+and fails; rerun with `UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1` after reviewing it.
+The normal test compares the whole file byte for byte.
 
 ### 14.10 Limitations
 
