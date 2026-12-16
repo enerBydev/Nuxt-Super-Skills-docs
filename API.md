@@ -98,10 +98,16 @@ Grammar:
 - `--` ends option parsing; every later token is positional.
 - A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
   repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
-- A value may not start with `-` unless it is exactly `-`; use `--` or a
-  relative path when a value legitimately starts with a dash.
+- A value may not start with `-` unless it is exactly `-`. There is no
+  `--name=value` form and `--` cannot rescue an option value (`--home -- -x`
+  is a missing value), so pass a path that does not start with a dash (for
+  example `./-x`).
 - Unknown options, missing values and empty values are usage errors; short
   options are not part of the grammar.
+- An empty positional token never becomes the command name: `nuxt-skills ''`,
+  `nuxt-skills -- ''` and `nuxt-skills '' --json` are
+  `USAGE_COMMAND_REQUIRED` (exit 2), and their envelope names the command
+  `nuxt-skills`.
 - Bounds: at most 256 argv entries, 4096 UTF-16 code units per argument, 64
   positional arguments and 64 code units for the command name. Exceeding a
   bound is `USAGE_INPUT_TOO_LONG` (or `USAGE_COMMAND_TOO_LONG`) without
@@ -120,6 +126,10 @@ Rendering:
   accepted; the skeleton never emits ANSI color.
 - `--json` is honored for an error even when it appears after the failing
   token, except when it was consumed as an option value or placed after `--`.
+- A stdout/stderr write failure (closed pipe, full device) exits 1
+  (`INTERNAL`) without a stack trace; with `NUXT_SKILLS_DEBUG=1` the error is
+  printed to stderr. `EPIPE` is not a signal-based exit and never uses a code
+  outside section 2.
 
 Envelope schema version 1 is defined in section 3. `data` and `error` are
 mutually exclusive; success envelopes carry `data` (and an optional
@@ -128,7 +138,10 @@ mutually exclusive; success envelopes carry `data` (and an optional
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
 never contains a timestamp, an absolute path or a host value. `command` is
-the routed command, or `nuxt-skills` when none was reached.
+the routed command sanitized for terminal display (C0/C1 controls, line
+separators and bidi overrides replaced by `?`, length bounded) or
+`nuxt-skills` when none was reached; the human error line uses the same
+sanitized token.
 
 Exit mapping: `UsageError` → 2, `NotFoundError` → 3, `IntegrityError` → 4,
 `UnavailableError` → 5, `ProtocolError` → 6, `InternalError` → 1 and any
@@ -144,7 +157,11 @@ interactive mode. npm links a workspace bin only when its target exists at
 install time, so after a fresh `npm ci` the guaranteed invocation is
 `node packages/cli/dist/main.js` (or
 `npm exec -w @nuxt-skills/cli -- nuxt-skills`); the `.bin` link appears when
-`dist/main.js` already existed during installation.
+`dist/main.js` already existed during installation. The import-policy test is
+lexical: it rejects external literal specifiers and any `import()`/`require()`
+whose first argument is not a string literal, but it cannot evaluate a
+specifier assembled before the call.
+
 ### 4.1 `init`
 
 ```text

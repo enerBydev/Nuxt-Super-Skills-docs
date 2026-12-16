@@ -5,10 +5,12 @@ for [Nuxt Super Skills](https://github.com/enerBydev/Nuxt-Super-Skills): a
 portable, versioned Nuxt fullstack knowledge pack for AI agents, exposed
 through a CLI and a read-only MCP server.
 
-**Status: M1 in progress.** M0 documentation and governance are complete; the
-M1 offline knowledge core is in progress. The runtime described here is
-planned; no CLI, MCP server or knowledge snapshot ships yet. Documents state
-what is specified, what is planned, and what has been verified.
+**Status: M2 in progress.** M0 documentation and governance are complete and
+the M1 offline knowledge core is implemented. M2-001 adds the `nuxt-skills`
+CLI skeleton (global options, help, version, JSON envelope and exit codes);
+the CLI commands and the MCP server remain planned, and no knowledge snapshot
+ships yet. Documents state what is specified, what is planned, and what has
+been verified.
 
 ## Index
 
@@ -18,7 +20,7 @@ what is specified, what is planned, and what has been verified.
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and non-functional requirements with verifiable criteria |
 | [PROVENANCE.md](PROVENANCE.md) | Source records, hashing, licensing and untrusted-content model |
 | [HARNESSES.md](HARNESSES.md) | Agent Skills, AGENTS.md, adapter strategy and host matrix |
-| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the planned CLI commands, MCP tools/resources, schemas and exit codes |
+| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the implemented CLI skeleton contract, the planned CLI commands and the planned MCP tools/resources, schemas and exit codes |
 | [TESTING.md](TESTING.md) | Test pyramid, determinism, security, host and fixture strategy |
 | [OBSERVABILITY.md](OBSERVABILITY.md) | What is monitored, measured, traced, observed and tested |
 | [RELEASE.md](RELEASE.md) | Branch topology, staging, snapshots, promotion and rollback |
