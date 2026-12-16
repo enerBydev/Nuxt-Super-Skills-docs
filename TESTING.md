@@ -182,8 +182,13 @@ Per package:
   characters as document, `#0`, large ordinal and malformed chunk) assert a
   valid envelope on every error form; `source:` query filters are pinned equal
   to `--source` flags for multi-source documents and two different sources are
-  pinned as an AND; and a symlinked pinned snapshot directory is pinned as
-  `SESSION_SYMLINK_NOT_ALLOWED` (exit 4, session path in the message).
+  pinned as an AND; a symlinked pinned snapshot directory is pinned as
+  `SESSION_SYMLINK_NOT_ALLOWED` (exit 4, session path in the message); and a
+  real snapshot with locked units at 80/81/494/495/510/511/512-character paths,
+  corrupted after `init`, keeps `validateEnvelope(envelope) === []` for list,
+  get and search at exit 4. The envelope constructor is also unit-tested with a
+  core-style registry/lock message carrying a long path, control characters,
+  bidi overrides and astral text.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 

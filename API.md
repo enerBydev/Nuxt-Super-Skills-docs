@@ -142,7 +142,14 @@ Rendering:
 Envelope schema version 1 is defined in section 3. `data` and `error` are
 mutually exclusive; success envelopes carry `data` (and an optional
 `snapshotId` matching `sha256:<64 lowercase hex>`), error envelopes carry
-`error.code`, `error.message` and `error.exitCode`. Field order is fixed:
+`error.code`, `error.message` and `error.exitCode`. The CLI owns the
+envelope schema, so it sanitizes and bounds `error.message` whatever its
+origin: C0/C1 controls, bidi overrides and line separators become `?`, and
+`error.message` is kept within `MAX_ERROR_MESSAGE_LENGTH` (512 UTF-16 code
+units, exported by `@nuxt-skills/cli`): whatever does not fit is cut and
+marked with a trailing `…`. A core error carrying a long snapshot path is
+therefore truncated by the CLI, never forwarded unbounded; `error.code` is
+preserved exactly. Field order is fixed:
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
 never contains a timestamp, an absolute path or a host value, except for the
@@ -374,9 +381,11 @@ Output:
   is longer than 80 code points); 4 corrupt session/snapshot, pin mismatch,
   missing or blocked licence, or a provenance failure; 5 missing session or
   snapshot.
-- Every echoed ID is sanitized and bounded before it reaches a message, so a
-  long but grammatically valid ID can never push the JSON envelope past its
-  message limit.
+- Every echoed ID is sanitized and abbreviated (80 code points) before it
+  reaches a message, and the envelope constructor independently bounds any
+  message to 512 UTF-16 code units (section 4.0), so neither a long valid ID
+  nor a long core-originated path can push the JSON envelope past its schema
+  limit.
 - `--max-tokens` is not accepted: `get` never truncates content. Use
   `search --max-tokens` for a budgeted context and then `get` the packed
   chunk IDs.
