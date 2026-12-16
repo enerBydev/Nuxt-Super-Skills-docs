@@ -140,7 +140,11 @@ them, and the total mapping is unit-tested now.
 Limitations: `--home`, `--config` and `--snapshot` are parsed and validated
 but no command consumes them yet; `--quiet` and `--no-color` have no
 observable effect beyond acceptance; there is no shell completion and no
-interactive mode.
+interactive mode. npm links a workspace bin only when its target exists at
+install time, so after a fresh `npm ci` the guaranteed invocation is
+`node packages/cli/dist/main.js` (or
+`npm exec -w @nuxt-skills/cli -- nuxt-skills`); the `.bin` link appears when
+`dist/main.js` already existed during installation.
 ### 4.1 `init`
 
 ```text
