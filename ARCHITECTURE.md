@@ -125,8 +125,9 @@ Tokenization is NFKC-normalized, lowercased with the Unicode default mapping
 original surface form with offsets. The inverted index is built from chunks,
 sorts documents, terms and postings by content, and carries a content-derived
 `sha256:` ID over its canonical JSON payload; rebuilding the same input is
-byte-identical. Query parsing, BM25 ranking and packing are later M1 issues.
-The exact contracts are in [API.md](API.md) §11 and §12.
+byte-identical. Query parsing and versioned BM25 ranking are implemented in
+M1; packing is a later issue. The exact contracts are in [API.md](API.md)
+§11, §12 and §13.
 
 ### 4.3 Interface layer
 
