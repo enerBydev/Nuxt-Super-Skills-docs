@@ -18,7 +18,8 @@ issues land, those sections are updated with verified behavior.
 - Output is UTF-8. Human output goes to stdout; diagnostics and logs go to
   stderr.
 - `--json` emits one JSON document with a stable schema and no timestamps,
-  absolute paths or host-specific values.
+  absolute paths or host-specific values. `init` is the documented
+  exception: its purpose is to report the resolved paths it wrote (§4.1).
 - Global options: `--home <dir>`, `--config <path>`, `--snapshot <id>`,
   `--json`, `--quiet`, `--no-color`, `--help`, `--version`.
 - Configuration precedence: command line, environment
@@ -85,11 +86,11 @@ contract tests.
 ### 4.0 CLI skeleton (M2-001, implemented)
 
 `@nuxt-skills/cli` builds the `nuxt-skills` binary from
-`packages/cli/src/main.ts`. At M2-001 it implements only the global surface:
+`packages/cli/src/main.ts`. M2-001 built the global surface:
 `--help`, `--version`, argument validation, the JSON envelope and the exit
-code mapping. The commands in 4.1–4.11 are not implemented in the skeleton;
-running any command name exits 2 with `USAGE_UNKNOWN_COMMAND` until the M2
-issue that owns it lands.
+code mapping. M2-002 adds the first command, `init` (§4.1). The commands in
+4.2–4.11 are not implemented yet; running one exits 2 with
+`USAGE_UNKNOWN_COMMAND` until the M2 issue that owns it lands.
 
 Grammar:
 
@@ -98,6 +99,9 @@ Grammar:
 - `--` ends option parsing; every later token is positional.
 - A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
   repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
+- Command-scoped options are declared by their command: `--force` is only
+  valid for `init` (anywhere in the argument list) and is
+  `USAGE_OPTION_NOT_ALLOWED` for any other command or with no command.
 - A value may not start with `-` unless it is exactly `-`. There is no
   `--name=value` form and `--` cannot rescue an option value (`--home -- -x`
   is a missing value), so pass a path that does not start with a dash (for
@@ -122,8 +126,9 @@ Rendering:
   instead.
 - Human errors go to stderr with the usage block; JSON errors go to stdout as
   one envelope and leave stderr empty. `--quiet` never suppresses an error,
-  the usage block or an explicitly requested help/version. `--no-color` is
-  accepted; the skeleton never emits ANSI color.
+  the usage block or an explicitly requested help/version; it does suppress
+  the human success summary of a command. `--no-color` is accepted; no
+  command emits ANSI color yet.
 - `--json` is honored for an error even when it appears after the failing
   token, except when it was consumed as an option value or placed after `--`.
 - A stdout/stderr write failure (closed pipe, full device) exits 1
@@ -139,7 +144,8 @@ mutually exclusive; success envelopes carry `data` (and an optional
 `error.code`, `error.message` and `error.exitCode`. Field order is fixed:
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
-never contains a timestamp, an absolute path or a host value. `command` is
+never contains a timestamp, an absolute path or a host value, except for the
+resolved paths `init --json` reports by contract (§4.1). `command` is
 the routed command sanitized for terminal display (C0/C1 controls, line
 separators and bidi overrides replaced by `?`, length bounded) or
 `nuxt-skills` when none was reached; the human error line uses the same
@@ -152,9 +158,9 @@ returned. At M2-001 the binary can only return 0 (help/version) and 2
 (argument errors); classes 3–6 become reachable with the commands that throw
 them, and the total mapping is unit-tested now.
 
-Limitations: `--home`, `--config` and `--snapshot` are parsed and validated
-but no command consumes them yet; `--quiet` and `--no-color` have no
-observable effect beyond acceptance; there is no shell completion and no
+Limitations: `--home`, `--config`, `--snapshot` and `--quiet` are
+consumed by `init`; `--no-color` has no observable effect beyond acceptance
+because no command emits color; there is no shell completion and no
 interactive mode. npm links a workspace bin only when its target exists at
 install time, so after a fresh `npm ci` the guaranteed invocation is
 `node packages/cli/dist/main.js` (or
@@ -164,14 +170,67 @@ lexical: it rejects external literal specifiers and any `import()`/`require()`
 whose first argument is not a string literal, but it cannot evaluate a
 specifier assembled before the call.
 
-### 4.1 `init`
+### 4.1 `init` (M2-002, implemented)
 
 ```text
 nuxt-skills init [--snapshot <id>] [--force] [--json]
 ```
 
-Writes `nuxt-skills.toml` and a session pin in the project. Refuses to
-overwrite an existing config without `--force`. Prints the resolved paths.
+Creates `nuxt-skills.toml` in the project root (or at `--config <path>`,
+which must already exist) and activates `.nuxt-skills/session.json` pinned to
+`--snapshot`, else the configured snapshot. It never builds or downloads a
+snapshot: the pin must already be installed in the snapshot store. The
+command is fully offline.
+
+Selection and verification:
+
+- Snapshot: `--snapshot` > `NUXT_SKILLS_SNAPSHOT` > project config > user
+  config. With none, exit 2 (`USAGE_SNAPSHOT_REQUIRED`). A value that is not
+  `sha256:<64 lowercase hex>` is exit 2 (`CONFIG_INVALID_VALUE`).
+- The snapshot is fully verified (`verifySnapshot`, through
+  `createSession`) before the first write. A missing store or snapshot is
+  exit 5 (`SESSION_SNAPSHOT_UNAVAILABLE`); a corrupt snapshot is exit 4
+  (`SESSION_SNAPSHOT_INVALID`). Neither the config nor the session is
+  written in those cases.
+
+Existing state and `--force`:
+
+- An existing configuration file or session is exit 2
+  (`USAGE_INIT_ALREADY_CONFIGURED`) without `--force`; both files keep
+  their exact bytes and mtime.
+- Managed content is exactly the `snapshot` assignment. On `--force` the
+  first `snapshot` line is replaced in place by `snapshot = "<id>"` (same
+  leading space, line terminator and trailing comment), additional
+  `snapshot` lines are removed, and one canonical line is appended when
+  none exists. Every other byte is preserved: comments, blank lines,
+  unmanaged keys such as `store`, key order, a leading BOM and CRLF/CR line
+  endings.
+- The pre-merge document must already be valid in the core TOML subset. An
+  unknown field, duplicate key or unsupported syntax is exit 2 and the file
+  is left byte-identical: content is never destroyed to make the merge
+  succeed. The merged document is re-validated before writing.
+- The session is re-activated atomically unless the existing session already
+  pins the same verified snapshot under the same `configHash`; then both
+  files are left untouched. Re-running `init --force` with the same pin is
+  therefore idempotent (byte-identical files), while a pin that differs or
+  is corrupt is replaced by `activateSession`. The previous pin remains the
+  rollback through `snapshot activate` (§4.6).
+- If activation fails after the config was written, the config is restored
+  to its previous bytes (or removed when it was created).
+
+Output:
+
+- Human summary on stdout (config path and action, session path and action,
+  snapshot ID); `--quiet` suppresses it.
+- `--json` emits one schema-version-1 success envelope: `command` is
+  `init`, the envelope `snapshotId` is the pin, and `data` has exactly
+  `configFile`, `sessionFile`, `home`, `snapshotStore`, `snapshotId`,
+  `configAction` (`created` | `updated` | `unchanged`) and
+  `sessionAction` (`created` | `replaced` | `unchanged`), in that
+  order. Paths are absolute and POSIX-normalized.
+- Exit codes: 0 success; 2 invalid arguments or configuration, existing state
+  without `--force`, no snapshot; 4 corrupt snapshot or session integrity
+  failure; 5 snapshot or store not installed; 1 unexpected write failure.
 
 ### 4.2 `list`
 
