@@ -164,7 +164,13 @@ Per package:
   dependencies, and the built binary as a subprocess (`--help`,
   `--version`, unknown command/option, streams, quiet, no-color,
   determinism, no host values in JSON). Commands are added by later M2
-  issues.
+  issues; M2-002 adds `init` subprocess tests: config and session created
+  with exact config bytes and a verified pin, existing config/session refused
+  with unchanged bytes and mtime, `--force` merging that preserves comments,
+  unmanaged keys, BOM and CRLF, invalid documents left byte-identical, the
+  JSON envelope paths, missing snapshot (5), corrupt snapshot (4), invalid
+  `--config` (2), `--home` isolation, idempotence, and a network guard that
+  aborts `fetch` and `net.connect` and is proven active by a failing probe.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 
@@ -189,7 +195,10 @@ tmp/
 
 The suite runs the real CLI entry point and a real MCP client over stdio,
 not mocks of the protocol. File system effects are asserted (no writes outside
-the temp tree, atomic rename, idempotent install).
+the temp tree, atomic rename, idempotent install). The `init` tests build the
+snapshot with the public core API, run the built binary in the temporary
+project, and assert exact bytes, mtimes, exit codes and that the home keeps
+only its snapshot store.
 
 ## 6. Contract tests
 

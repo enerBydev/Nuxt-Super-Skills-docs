@@ -236,13 +236,18 @@ operating system.
 ```text
 adapter or npm install
   → content + snapshots unpacked read-only
-  → session created with a pinned snapshot
+  → nuxt-skills init --snapshot <id>
+       resolve config → verify snapshot → write nuxt-skills.toml
+       → activate .nuxt-skills/session.json
   → nuxt-skills search "route middleware"
   → core loads session → registry → snapshot index
   → query → rank → pack → provenance → output
 ```
 
-No step performs a network request in the offline profile.
+No step performs a network request in the offline profile. `init` verifies the
+pinned snapshot before writing anything, refuses existing project state
+without `--force`, and rewrites only the managed `snapshot` assignment when
+forced (API §4.1).
 
 ### 6.2 Update
 
