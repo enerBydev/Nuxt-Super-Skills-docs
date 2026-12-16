@@ -165,7 +165,11 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   session pin, verify exactly the pinned snapshot, read its units through
   the core filesystem helpers, build the index and run the core query,
   ranking, packing and provenance pipeline, then render human or JSON output.
-  Remaining commands are added by the later M2 issues.
+  M2-004 adds `source` (the pinned provenance record plus its derived units)
+  and `snapshot` (list, show, verify and activate; API.md §4.5–4.6):
+  activation fully verifies the target before atomically replacing the
+  session file, never writes to a snapshot and never rewrites the project
+  configuration. Remaining commands are added by the later M2 issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation.

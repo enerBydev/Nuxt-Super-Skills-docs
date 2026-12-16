@@ -188,7 +188,25 @@ Per package:
   corrupted after `init`, keeps `validateEnvelope(envelope) === []` for list,
   get and search at exit 4. The envelope constructor is also unit-tested with a
   core-style registry/lock message carrying a long path, control characters,
-  bidi overrides and astral text.
+  bidi overrides and astral text. M2-004 adds real subprocess tests of
+  `source` and `snapshot`: `source` resolves a pinned source's canonical
+  record and every attributed unit (sorted, binary included), agrees with
+  `list --kind source`, and returns 3 for an unknown well-formed ID
+  (including the 64-character boundary), 2 for malformed IDs and wrong arity,
+  5 without a session and 4 for a corrupt snapshot. `snapshot list` reports
+  each installed snapshot in ID order as verified or broken, refuses an
+  unexpected store entry with 5 and is empty on an empty store; `show`
+  prints the manifest summary and distinguishes unknown (3), malformed (2),
+  swapped identity (4) and an unparseable manifest (4); `verify` covers one
+  ID, the session pin and `--all`, reports an altered snapshot as 4 with the
+  unit path (also when several are broken), and distinguishes missing (3),
+  malformed (2), no-session (5) and `--all` misuse (2); `activate` writes a
+  canonical session whose only changed fields are the pin and `createdAt`,
+  keeps the previous session byte- and mtime-identical on a missing (5) or
+  corrupt (4) target, creates the session when none exists, never touches
+  the configuration or the snapshot, leaves an in-memory loaded session
+  unchanged and documents the stale-config-pin interaction (later reads are
+  refused with 4).
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 

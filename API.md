@@ -394,26 +394,101 @@ No returned unit may come from another snapshot: the session pin is resolved
 and the snapshot is fully verified against it before any unit is read, and
 every read rechecks the unit hash and size.
 
-### 4.5 `source`
+### 4.5 `source` (M2-004, implemented)
 
 ```text
 nuxt-skills source <source-id> [--json]
 ```
 
-Returns the provenance record: title, URL, version, commit, licence,
-retrieval date and content hash, plus the units derived from it.
+Returns the canonical provenance record of one source and the units derived
+from it in the session-pinned snapshot.
 
-### 4.6 `snapshot`
+- `<source-id>` is a lowercase slug of at most 64 characters
+  (`PROVENANCE_LIMITS.maxIdLength`); anything else is exit 2
+  (`USAGE_SOURCE_ID_INVALID`).
+- The record is resolved by `resolveSource` from the snapshot's own registry
+  and its manifest source pins (section 15): `id`, `title`, `url`,
+  `version`, `commit`, `licence`, `retrievedAt` and `contentSha256`.
+- `units` lists every manifest unit whose `sourceIds` contains the source,
+  sorted by snapshot path, with `path`, `kind`, `bytes`, `sha256` and
+  `text`. It therefore includes authored skill/reference units that declare
+  the source and binary units; `list --kind source` counts only upstream
+  `source` units.
+- An unknown but well-formed ID is exit 3 (`NOT_FOUND_SOURCE`) with the
+  offending ID in the message. The core maps an unknown provenance source to
+  exit 4; the CLI re-maps that single code to the API section 2 "unknown
+  source" class. A declared source without a pin is exit 4.
+- It requires a valid session pin (exit 5 without one) and a fully verified
+  snapshot (exit 4 when corrupt). The envelope carries `snapshotId`.
+
+JSON `data`:
+
+```json
+{
+  "provenance": {
+    "id": "nuxt-docs",
+    "title": "Nuxt documentation",
+    "url": "https://nuxt.com/docs",
+    "version": "4.2.0",
+    "commit": null,
+    "licence": "CC-BY-4.0",
+    "retrievedAt": "2026-12-01",
+    "contentSha256": "<64 hex>"
+  },
+  "citation": "nuxt-skills-source-v1 | id=nuxt-docs | ...",
+  "units": [
+    { "path": "sources/content/nuxt-docs/docs/routing.md", "kind": "source", "bytes": 99, "sha256": "<64 hex>", "text": true }
+  ]
+}
+```
+
+Human output prints one labelled line per record field, the citation and one
+line per unit; it never contains a host path.
+
+### 4.6 `snapshot` (M2-004, implemented)
 
 ```text
 nuxt-skills snapshot list [--json]
 nuxt-skills snapshot show <id> [--json]
-nuxt-skills snapshot verify <id> [--json]
+nuxt-skills snapshot verify [<id>|--all] [--json]
 nuxt-skills snapshot activate <id> [--json]
 ```
 
-`verify` recomputes hashes and exits 4 on mismatch. `activate` writes a new
-session pin atomically and never edits an existing snapshot.
+- `list` reads the snapshot store and verifies every installed snapshot. It
+  prints one entry per snapshot in snapshot-ID order with `status`
+  `verified` or `broken` and the stable core `errorCode` when broken. A
+  broken entry does not abort the list; an invalid store entry is exit 5. An
+  empty store prints `no snapshots installed` and exits 0.
+- `show <id>` reads the manifest and prints `sourceCount`, `unitCount` and
+  `byteCount` (the sum of the manifest unit bytes). A well-formed but
+  missing ID is exit 3; a manifest whose recomputed identity is not `<id>`,
+  or that cannot be parsed, is exit 4; a malformed ID is exit 2.
+- `verify` fully verifies the given snapshot, every installed snapshot with
+  `--all`, or the session-pinned snapshot when neither is given. An altered
+  snapshot is exit 4 with the offending unit path in a bounded message; with
+  `--all` every snapshot is checked and the message reports each failure. A
+  well-formed but missing explicit ID is exit 3; the pinned form without a
+  session is exit 5; `--all` together with an ID is exit 2.
+- `activate <id>` fully verifies the target and only then atomically replaces
+  `.nuxt-skills/session.json` (exclusive temporary file, fsync, rename and
+  directory fsync). A missing target is exit 5, an invalid one exit 4, and the
+  previous session file is left byte-identical on every failure. It never
+  writes to a snapshot and never rewrites `nuxt-skills.toml`: because
+  `loadSession` refuses a config pin that disagrees with the session, a
+  project config that pins another ID must be updated separately
+  (`init --force`) after activation. A running process keeps the pin it
+  already loaded. Activating the previous ID is the rollback.
+
+`snapshot` envelopes use `command: "snapshot"`; `data.action` names the
+subcommand. `show`, `verify` of one ID and `activate` also set the envelope
+`snapshotId`; `list` and `verify --all` do not.
+
+| `data.action` | `data` shape |
+| --- | --- |
+| `list` | `{ action, snapshots: [{ id, status, errorCode }] }` |
+| `show` | `{ action, snapshot: { id, sourceCount, unitCount, byteCount } }` |
+| `verify` | `{ action, verified, failed, snapshots: [{ id, ok, errorCode, unitPath }] }` |
+| `activate` | `{ action, snapshotId, previousSnapshotId, sessionFile }` |
 
 ### 4.7 `update`
 
@@ -1946,7 +2021,8 @@ The normal test compares the whole file byte for byte.
 Status: **implemented in M1** for resolving one source ID against a
 validated registry plus lockfile or snapshot pins, producing the canonical
 record and a stable citation, and returning content only with its licence.
-CLI/MCP rendering and derived-unit listing are later issues.
+The CLI renders the record and lists the units derived from a source
+(section 4.5); MCP rendering is a later issue.
 
 ### 15.1 API
 
@@ -2082,8 +2158,9 @@ never include an absolute host path or environment data.
   derived from a source. Callers pass a registry and pins they already
   loaded and verified; `verifyLockedContent` (section 9.5) remains the
   content-integrity check.
-- The CLI and MCP renderers are later issues. This section fixes the core
-  record, citation and fail-closed content contract they must consume.
+- The MCP renderer is a later issue; the CLI renders the record and the
+  derived units in section 4.5. This section fixes the core record, citation
+  and fail-closed content contract they consume.
 - Hashes are unkeyed. A consistent record proves integrity relative to the
   locked digests, not authenticity; signatures and trusted distribution are
   later milestones.
