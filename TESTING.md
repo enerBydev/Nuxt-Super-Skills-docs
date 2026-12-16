@@ -5,8 +5,9 @@ the behavioral tests of `@nuxt-skills/core`: the schema/version contract, the
 content model for skills and references, the source registry and lockfile
 with SHA-256 hashing and locked-content verification, the immutable
 snapshot store with canonical JSON, atomic staging and full verification,
-configuration resolution with project-local session pinning, and the
-deterministic tokenizer and inverted index.
+configuration resolution with project-local session pinning, the
+deterministic tokenizer and inverted index, and the strict query parser with
+versioned BM25 ranking.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -119,8 +120,12 @@ Per package:
   byte-identical rebuilds, file-order independence, canonical serialization,
   duplicate documents, malformed payloads, limits (including astral term
   lengths measured in code points and the index-wide chunk count), ID
-  verification, reconstruction and lookups) are implemented in M1.
-  Query parsing, ranking, packing and provenance are planned.
+  verification, reconstruction and lookups) and query parsing and ranking
+  (grammar and rejected operators, the 512-code-point limit, filters,
+  total ordering with crafted ties, BM25 monotonicity and exact scores,
+  filter-order invariance, empty results, locale independence and the
+  byte-identical golden fixture) are implemented in M1.
+  Packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.

@@ -969,9 +969,9 @@ label, a field and machine-readable details.
 ## 12. Tokenizer and inverted index (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for code-aware tokenization and the
-content-addressed inverted index built from chunks. Query parsing, BM25
-ranking, packing, the CLI and MCP are later issues; the index is not
-persisted inside snapshots yet.
+content-addressed inverted index built from chunks. Query parsing and BM25
+ranking are implemented in section 13; packing, the CLI and MCP are later
+issues; the index is not persisted inside snapshots yet.
 
 ### 12.1 API
 
@@ -1213,13 +1213,214 @@ never include a host path.
   terms can exchange positions without changing the multiset. That semantic
   forgery is not detected by the parser; `reconstructIndex` against the
   source chunks catches it.
-- Chunking, persistence of the index in snapshots, query syntax, BM25
-  ranking, packing, filters and the CLI/MCP surfaces are later issues.
+- Chunking and persistence of the index in snapshots are later issues;
+  query syntax, BM25 ranking and filters are documented in section 13.
 - Positions are token indices; snippet character offsets come from the token
   records, not from the index.
 - Hashes are unkeyed: integrity, not authenticity.
 - The index is built and verified in memory; there is no on-disk layout.
-## 13. Related documents
+## 13. Query parsing and BM25 ranking (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for the MVP query grammar and versioned BM25
+ranking over the inverted index. Packing into a token budget, the CLI, the
+MCP server and index persistence are later issues.
+
+### 13.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `parseQuery(text)` | Parse query text into terms and filters; pure and locale-independent |
+| `ParsedQuery` / `QueryFilters` | `{ text, terms, filters: { skill, source } }` |
+| `QueryError` / `isQueryError(value)` / `QUERY_ERROR_CODES` | Typed query error, narrowing helper and stable code tuple |
+| `QUERY_ERROR_EXIT_CODES` / `queryExitCode(error)` | Frozen error-to-exit-code table and lookup (all query errors are 2) |
+| `QUERY_LIMITS` | `{ maxCodePoints: 512 }` |
+| `rankIndex(index, query, options?)` | Rank chunks of an index for a query string or a parsed query |
+| `RANKING_VERSION` / `BM25_K1` / `BM25_B` / `RANKING_LIMITS` | Ranking version (`bm25-v1`), BM25 parameters and limits |
+| `roundScore(score)` | Round to six decimals with the documented rule |
+| `RankingError` / `isRankingError(value)` / `RANKING_ERROR_CODES` | Typed ranking error, narrowing helper and stable code tuple |
+| `RankingDocument` / `RankOptions` / `QueryHit` / `QueryResult` | Metadata, options and result types |
+
+`parseQuery` and `rankIndex` are pure: they read no environment variable,
+locale, clock or global mutable state.
+
+### 13.2 Query grammar (MVP)
+
+```text
+query        := piece*
+piece        := field-filter | free-text
+field-filter := ("skill" | "source") ":" value
+value        := 1..N non-whitespace characters
+```
+
+- **Terms.** Free text is tokenized with the versioned tokenizer in `query`
+  mode: NFKC normalization, Unicode default lowercasing, code-aware
+  identifier splitting and the fixed English stopword list. `useFetch`,
+  `use-fetch` and `use_fetch` all produce `use`, `fetch` and `usefetch`.
+- **Deduplication.** Terms are deduplicated keeping the first occurrence.
+  The grammar is a bag of terms, not a boolean expression; repeating a term
+  does not double its weight.
+- **Field filters.** `skill:<name>` and `source:<id>` mirror the
+  `--skill` / `--source` CLI flags and the `skill` / `source` MCP inputs.
+  Each field may appear at most once; a repeated field is
+  `QUERY_DUPLICATE_FILTER`, never an implicit union or intersection.
+- **Empty query.** Empty or whitespace-only text is valid and parses to no
+  terms and no filters.
+- **Rejected operators.** Quoted phrases (`"`), negation or required-term
+  prefixes (`-`, `+`, `!`) and unknown `name:` operators are rejected
+  instead of silently degraded. Parentheses, commas and other punctuation
+  are ordinary separators.
+- **URLs and drive paths.** An operator-like prefix followed by `//`
+  (`https://...`) or a single letter followed by `\\` or `/` (`C:\\...`)
+  is free text, so pasted text still parses.
+- **Prototype keys.** `__proto__`, `prototype` and `constructor` are
+  rejected as field names and as filter values with `QUERY_FORBIDDEN_KEY`.
+
+Examples:
+
+```text
+route middleware                  -> terms route, middleware
+useFetch skill:nuxt-routing        -> terms use, fetch, usefetch; skill filter
+source:nuxt-docs server route      -> terms server, route; source filter
+"route middleware"                -> QUERY_UNSUPPORTED_OPERATOR
+-fetch                            -> QUERY_UNSUPPORTED_OPERATOR
+foo:bar                           -> QUERY_UNKNOWN_FIELD
+```
+
+### 13.3 Query limits and errors
+
+The query is limited to **512 Unicode code points**, measured in code points
+(not UTF-16 code units), so an astral query of 512 code points is accepted
+even though it is 1024 code units long. Over the limit is
+`QUERY_TOO_LONG` with `details.length` and `details.max`.
+
+| Code | Meaning | Exit |
+| --- | --- | --- |
+| `QUERY_INPUT_INVALID` | Query is not a string | 2 |
+| `QUERY_TOO_LONG` | More than 512 code points | 2 |
+| `QUERY_SYNTAX` | Empty filter value, `:` inside a value, control characters | 2 |
+| `QUERY_UNKNOWN_FIELD` | `name:` where `name` is not `skill` or `source` | 2 |
+| `QUERY_DUPLICATE_FILTER` | The same filter field appears twice | 2 |
+| `QUERY_FORBIDDEN_KEY` | Prototype key as a field name or filter value | 2 |
+| `QUERY_UNSUPPORTED_OPERATOR` | Quotes, `-`, `+` or `!` operator prefixes | 2 |
+
+Every query failure is a usage error: exit code 2 (API section 2).
+
+### 13.4 BM25 scoring
+
+The retrieval unit returned is the **chunk**, but BM25 scores the
+**document** once, using the document token count and the average document
+length from the index (`stats.tokenCount / stats.documentCount`). A chunk is
+a candidate only when a posting of a query term names it, and it inherits its
+document's score. Several matching chunks of one document therefore tie and
+are ordered by chunk ordinal.
+
+For one query term `t` and document `D`:
+
+```text
+idf(t) = ln(1 + (N - df(t) + 0.5) / (df(t) + 0.5))
+score  = idf(t) * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * |D| / avgdl))
+```
+
+| Symbol | Value |
+| --- | --- |
+| `k1` (`BM25_K1`) | `1.2` |
+| `b` (`BM25_B`) | `0.75` |
+| `N` | Indexed documents (`stats.documentCount`) |
+| `df(t)` | The index's document frequency for the term |
+| `tf` | Sum of the term's posting frequencies in `D` |
+| `|D|` | The document's token count |
+| `avgdl` | Average document length |
+
+Multi-term queries sum each distinct term's contribution. The `1 +` IDF
+variant is always positive. When `avgdl` is zero the length ratio is defined
+as zero. The scoring strategy is versioned: every result carries
+`rankingVersion` (`bm25-v1`).
+
+### 13.5 Rounding, ordering and source priority
+
+Scores are rounded to six decimals **before** sorting and output:
+`Math.round(score * 1e6) / 1e6` (IEEE-754, halves round up, no epsilon).
+
+The total order is:
+
+1. score descending;
+2. source priority descending;
+3. document ID ascending by UTF-16 code unit (never `localeCompare`);
+4. chunk ordinal ascending.
+
+Ordinals are unique within a document, so the last two keys identify a
+chunk. `rankIndex` verifies that no two hits compare equal and fails with
+`RANKING_NOT_TOTAL_ORDER` rather than relying on sort stability.
+
+**Source priority is caller-assigned**, not guessed from an ID, URL or path:
+`documents[].sourcePriority` is a non-negative safe integer, default `0`,
+higher first. A snapshot builder can derive it from provenance (for example
+authored skills above references above raw source excerpts); ranking only
+consumes the number.
+
+### 13.6 Filters
+
+`RankOptions` accepts `skill` and `source` (the documented CLI/MCP flags)
+in addition to the query's `skill:` / `source:` filters. All active filters
+are combined with **AND**. Filtering is applied while candidates are
+collected, before scoring, sorting and limiting, and collection statistics
+always come from the complete index. A filter can therefore only remove
+results: the relative order of the survivors is identical to their order in
+the unfiltered ranking.
+
+### 13.7 Result shape and empty results
+
+```json
+{
+  "query": "route middleware",
+  "rankingVersion": "bm25-v1",
+  "totalHits": 12,
+  "hits": [
+    {
+      "chunkId": "skills/nuxt-routing/SKILL.md#0",
+      "documentId": "skills/nuxt-routing/SKILL.md",
+      "ordinal": 0,
+      "score": 2.516441,
+      "skill": "nuxt-routing",
+      "source": null,
+      "sourcePriority": 200
+    }
+  ]
+}
+```
+
+`totalHits` counts hits before `limit` (default 10, range 1–50).
+An empty query, an unknown term and a filter that matches nothing produce a
+deterministic empty `hits` list, never an error. A filter-only query lists
+every matching chunk with score `0` in tie-break order.
+
+### 13.8 Errors
+
+| Code | Meaning |
+| --- | --- |
+| `RANKING_INPUT_INVALID` | Bad options, limit, filter or hand-built query AST |
+| `RANKING_INDEX_INVALID` | Index violates an invariant ranking relies on |
+| `RANKING_DOCUMENT_INVALID` | Bad document metadata record |
+| `RANKING_DOCUMENT_DUPLICATE` | Duplicate document metadata |
+| `RANKING_NOT_TOTAL_ORDER` | Two hits compare equal; fails closed |
+
+`QueryError` from a string query propagates unchanged.
+
+### 13.9 Limitations
+
+- No phrase, boolean, wildcard, prefix or negation operators in the MVP; no
+  field other than `skill` and `source`.
+- No stemming, accent folding or synonym expansion (inherited from the
+  tokenizer).
+- Ranking is lexical BM25 only; no embeddings, no learned re-ranking.
+- Packing into a token budget, snippets, provenance records, the CLI and the
+  MCP server are later issues; this module returns ranked records only.
+- Source priority is supplied by the caller; ranking does not read the
+  registry.
+- The golden fixture is a fixture corpus, not a quality claim about the final
+  corpus.
+
+## 14. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
