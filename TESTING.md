@@ -171,6 +171,24 @@ Per package:
   JSON envelope paths, missing snapshot (5), corrupt snapshot (4), invalid
   `--config` (2), `--home` isolation, idempotence, and a network guard that
   aborts `fetch` and `net.connect` and is proven active by a failing probe.
+  M2-003 adds real subprocess tests of `list`, `get` and `search` against a
+  temporary home with a fixture snapshot built through the public core API
+  and an `init` session: every kind and option with its invalid values,
+  unknown document/chunk (3), missing session or snapshot (5), corrupt
+  session/snapshot and a different valid snapshot swapped under the pin (4),
+  filter combinations applied before limiting, the `--max-tokens`
+  one-token-short boundary, byte-identical repeats, envelope validation, no
+  host paths and human/JSON agreement. Boundary-length IDs (80/81/510/511/512
+  characters as document, `#0`, large ordinal and malformed chunk) assert a
+  valid envelope on every error form; `source:` query filters are pinned equal
+  to `--source` flags for multi-source documents and two different sources are
+  pinned as an AND; a symlinked pinned snapshot directory is pinned as
+  `SESSION_SYMLINK_NOT_ALLOWED` (exit 4, session path in the message); and a
+  real snapshot with locked units at 80/81/494/495/510/511/512-character paths,
+  corrupted after `init`, keeps `validateEnvelope(envelope) === []` for list,
+  get and search at exit 4. The envelope constructor is also unit-tested with a
+  core-style registry/lock message carrying a long path, control characters,
+  bidi overrides and astral text.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 
@@ -198,7 +216,10 @@ not mocks of the protocol. File system effects are asserted (no writes outside
 the temp tree, atomic rename, idempotent install). The `init` tests build the
 snapshot with the public core API, run the built binary in the temporary
 project, and assert exact bytes, mtimes, exit codes and that the home keeps
-only its snapshot store.
+only its snapshot store. The `list`/`get`/`search` tests reuse that
+temporary home and snapshot, run every command through the real binary in
+both output modes and assert exit codes, envelope validity, deterministic
+repeats and that a swapped or corrupt snapshot is refused.
 
 ## 6. Contract tests
 
