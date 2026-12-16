@@ -291,6 +291,13 @@ rounded before comparison and output, locale-sensitive casing is avoided in
 favor of Unicode default algorithms, and no clock or random value enters a
 retrieval result.
 
+The contract is exercised end to end by `packages/core/test/determinism.test.mjs`:
+the full offline pipeline runs in separate processes under different locales,
+time zones and file creation orders, and the raw output bytes, snapshot ID and
+index ID must be identical. Golden fixtures are reviewed artifacts updated only
+through the explicit `UPDATE_GOLDEN` → `ACCEPT_GOLDEN` protocol described in
+[TESTING.md](TESTING.md) §8.
+
 ## 9. Profiles
 
 | Profile | Storage | Network | Use |
