@@ -5,10 +5,11 @@ source registry and lockfile (section 9), the immutable snapshot store
 (section 10), configuration and session pinning (section 11), the tokenizer
 and inverted index (section 12), query parsing and BM25 ranking (section 13),
 token-budget packing (section 14) and provenance resolution and citations
-(section 15) are implemented and tested. The CLI and MCP surfaces remain
-planned: this file is the M0 contract proposal for them and they are not
-implemented yet. When M2 and M3 land, those sections are updated with
-verified behavior.
+(section 15) are implemented and tested. The CLI global surface (argument
+parsing, help, version, JSON envelope and exit codes, section 4.0) is
+implemented and tested; the CLI commands and the MCP server remain planned
+and this file is their M0 contract proposal. When the remaining M2 and M3
+issues land, those sections are updated with verified behavior.
 
 ## 1. Conventions
 
@@ -81,6 +82,65 @@ contract tests.
 
 ## 4. CLI commands
 
+### 4.0 CLI skeleton (M2-001, implemented)
+
+`@nuxt-skills/cli` builds the `nuxt-skills` binary from
+`packages/cli/src/main.ts`. At M2-001 it implements only the global surface:
+`--help`, `--version`, argument validation, the JSON envelope and the exit
+code mapping. The commands in 4.1–4.11 are not implemented in the skeleton;
+running any command name exits 2 with `USAGE_UNKNOWN_COMMAND` until the M2
+issue that owns it lands.
+
+Grammar:
+
+- Long options only, one per token; a value is the next token
+  (`--home <dir>`), never `--home=<dir>`.
+- `--` ends option parsing; every later token is positional.
+- A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
+  repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
+- A value may not start with `-` unless it is exactly `-`; use `--` or a
+  relative path when a value legitimately starts with a dash.
+- Unknown options, missing values and empty values are usage errors; short
+  options are not part of the grammar.
+- Bounds: at most 256 argv entries, 4096 UTF-16 code units per argument, 64
+  positional arguments and 64 code units for the command name. Exceeding a
+  bound is `USAGE_INPUT_TOO_LONG` (or `USAGE_COMMAND_TOO_LONG`) without
+  echoing the value.
+- Precedence: argument errors > `--help` > `--version` > command dispatch.
+  `--help` wins over `--version`.
+
+Rendering:
+
+- `--help` and `--version` print human text to stdout and exit 0. With
+  `--json` they print a success envelope (`command` is `help` or `version`)
+  instead.
+- Human errors go to stderr with the usage block; JSON errors go to stdout as
+  one envelope and leave stderr empty. `--quiet` never suppresses an error,
+  the usage block or an explicitly requested help/version. `--no-color` is
+  accepted; the skeleton never emits ANSI color.
+- `--json` is honored for an error even when it appears after the failing
+  token, except when it was consumed as an option value or placed after `--`.
+
+Envelope schema version 1 is defined in section 3. `data` and `error` are
+mutually exclusive; success envelopes carry `data` (and an optional
+`snapshotId` matching `sha256:<64 lowercase hex>`), error envelopes carry
+`error.code`, `error.message` and `error.exitCode`. Field order is fixed:
+`schemaVersion, command, ok, snapshotId?, data` and
+`schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
+never contains a timestamp, an absolute path or a host value. `command` is
+the routed command, or `nuxt-skills` when none was reached.
+
+Exit mapping: `UsageError` → 2, `NotFoundError` → 3, `IntegrityError` → 4,
+`UnavailableError` → 5, `ProtocolError` → 6, `InternalError` → 1 and any
+unexpected thrown value → 1. Only codes declared in section 2 can be
+returned. At M2-001 the binary can only return 0 (help/version) and 2
+(argument errors); classes 3–6 become reachable with the commands that throw
+them, and the total mapping is unit-tested now.
+
+Limitations: `--home`, `--config` and `--snapshot` are parsed and validated
+but no command consumes them yet; `--quiet` and `--no-color` have no
+observable effect beyond acceptance; there is no shell completion and no
+interactive mode.
 ### 4.1 `init`
 
 ```text
