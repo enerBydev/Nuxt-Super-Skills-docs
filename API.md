@@ -128,8 +128,10 @@ Rendering:
   token, except when it was consumed as an option value or placed after `--`.
 - A stdout/stderr write failure (closed pipe, full device) exits 1
   (`INTERNAL`) without a stack trace; with `NUXT_SKILLS_DEBUG=1` the error is
-  printed to stderr. `EPIPE` is not a signal-based exit and never uses a code
-  outside section 2.
+  written synchronously to stderr under a re-entrancy guard, so a broken
+  stderr cannot loop and the debug detail is simply lost when stderr is
+  unusable. `EPIPE` is not a signal-based exit and never uses a code outside
+  section 2.
 
 Envelope schema version 1 is defined in section 3. `data` and `error` are
 mutually exclusive; success envelopes carry `data` (and an optional
