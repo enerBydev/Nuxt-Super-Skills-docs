@@ -239,6 +239,32 @@ temporary home and snapshot, run every command through the real binary in
 both output modes and assert exit codes, envelope validity, deterministic
 repeats and that a swapped or corrupt snapshot is refused.
 
+The `update` tests build real bundles by copying fixture snapshots produced
+through the public core API and run the binary as a subprocess:
+
+- default install without activation: the session keeps its exact bytes and
+  mtime, the snapshot verifies in the store, its `meta.json` is preserved and
+  a second run reports the snapshot as already installed;
+- `--activate`: the session pin changes only after a valid install, the
+  previous pin is reported and the command is idempotent;
+- corrupt bundles, one per shape: missing, malformed and non-canonical
+  manifest, traversal path in the manifest, altered, missing, symlinked,
+  FIFO and oversized unit, extra file and extra directory, invalid
+  `meta.json`. Each is exit 4 and leaves the session byte- and
+  mtime-identical, the store unchanged and `.staging` empty;
+- no overwrite: an invalid directory already in the store under the bundle ID
+  is exit 4 and is not modified;
+- argument classes: missing bundle path (3), non-directory bundle and
+  `--snapshot` conflict (2), missing `--bundle` and misplaced command
+  options (2);
+- rollback: after `update --activate`, `snapshot activate <previous-id>`
+  restores the old content and activating the new ID returns to it;
+- process isolation: a long-running child loads the session, waits while
+  another process runs `update --activate`, then reads its unit and still
+  gets the old snapshot and content, while a new process reads the new one;
+- `--json` envelopes validate and repeated runs in the same state are
+  byte-identical.
+
 ## 6. Contract tests
 
 - CLI: every command with `--json` validates against a JSON Schema kept with

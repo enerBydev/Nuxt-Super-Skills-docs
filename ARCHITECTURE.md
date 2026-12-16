@@ -262,15 +262,29 @@ forced (API §4.1).
 
 ```text
 maintainer publishes a new snapshot
-  → user runs nuxt-skills update (from a local bundle or installed package)
-  → core verifies manifest hashes and source pins
-  → new snapshot directory is written to a temporary path and fsync'd
+  → user runs nuxt-skills update --bundle <path> [--activate]
+  → bundle validated as an untrusted snapshot tree:
+      identity, exact entry set, every unit, registry/lock/corpus provenance
+  → verified manifest staged under <store>/.staging, every unit re-hashed
+  → staged tree verified again
   → atomic rename into the snapshot store
-  → optional --activate writes a new session file atomically
+      (existing valid ID reused; existing invalid ID never overwritten)
+  → optional --activate verifies again and writes a new session file atomically
 ```
 
-An already running CLI or MCP session keeps the old snapshot. Activation
-never edits the old snapshot.
+The bundle is exactly one snapshot directory tree (§10.2 of API.md) and is
+treated as untrusted input: no symlinks, special files, extra entries or
+path escapes below its root, and every size limit of the snapshot store
+applies. A failed validation or staging leaves no partial snapshot and no
+session change.
+
+An already running CLI or MCP session keeps the old snapshot: it loaded its
+pin at startup, the old snapshot directory is never edited and activation
+only replaces the session document. Rollback is
+`nuxt-skills snapshot activate <previous-id>`. Activation shares
+`snapshot activate`'s limitation: it does not rewrite `nuxt-skills.toml`, so
+a configuration pin that disagrees with the new session fails closed until it
+is updated (`init --force`) or overridden (`--snapshot`).
 
 ### 6.3 MCP request
 
