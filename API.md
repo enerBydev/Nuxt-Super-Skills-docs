@@ -2,8 +2,8 @@
 
 Status: **mixed**. The `@nuxt-skills/core` content model (section 8), the
 source registry and lockfile (section 9), the immutable snapshot store
-(section 10) and configuration and session pinning (section 11) are
-implemented and tested. The CLI and MCP surfaces remain planned: this file is
+(section 10), configuration and session pinning (section 11) and the
+tokenizer and inverted index (section 12) are implemented and tested. The CLI and MCP surfaces remain planned: this file is
 the M0 contract proposal for them and they are not implemented yet. When M2
 and M3 land, those sections are updated with verified behavior.
 
@@ -966,9 +966,262 @@ label, a field and machine-readable details.
 - `loadSession` checks that the pinned snapshot is installed and confined, not
   every unit hash; use `verifySnapshot`/`verify` for full content verification.
 
-## 12. Related documents
+## 12. Tokenizer and inverted index (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for code-aware tokenization and the
+content-addressed inverted index built from chunks. Query parsing, BM25
+ranking, packing, the CLI and MCP are later issues; the index is not
+persisted inside snapshots yet.
+
+### 12.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `tokenize(text, options?)` | Tokenize text deterministically into frozen token records |
+| `TOKENIZER_VERSION` / `TOKENIZER_LIMITS` / `ENGLISH_STOPWORDS` / `isStopword(term)` | Algorithm version, limits, frozen stopword list and lookup |
+| `TokenizerError` / `isTokenizerError(value)` / `TOKENIZER_ERROR_CODES` | Typed tokenizer error, narrowing helper and stable code tuple |
+| `Token` / `TokenKind` / `TokenizeMode` / `TokenizeOptions` | Token record, kinds, mode and options |
+| `buildInvertedIndex({ chunks })` | Build a deterministic index from chunk records |
+| `indexPayload(index)` / `indexId(index)` / `serializeIndex(index)` / `parseIndex(text)` | Payload, content-derived ID, canonical serialization and strict parsing |
+| `verifyIndex(index)` / `reconstructIndex(index, chunks)` | Recompute ID and invariants / rebuild postings and require identical bytes |
+| `lookupTerm(index, term)` / `lookupText(index, text, options?)` | Exact normalized term lookup / tokenize and look up in first-emission order |
+| `IndexError` / `isIndexError(value)` / `INDEX_ERROR_CODES` / `INDEX_LIMITS` / `INDEX_SCHEMA` / `INDEX_SCHEMA_VERSION` | Typed index error, stable codes, limits and schema constants |
+| `InvertedIndex`, `IndexPayload`, `IndexChunkInput`, `IndexPosting`, `IndexTerm`, `IndexedChunk`, `IndexedDocument`, `IndexStats`, `IndexVerification`, `TermLookup` | Domain types |
+
+Both functions are pure: they read no environment variable, locale, clock or
+global mutable state.
+
+### 12.2 Normalization and case mapping
+
+Each segment is normalized with **NFKC** (Unicode compatibility decomposition
+followed by canonical composition), lowercased and normalized with NFKC
+again.
+
+NFKC is the documented choice because it folds the compatibility variants
+that appear when documentation is copied: full-width forms (`Ａ` → `A`,
+`ｕｓｅ` → `use`), ligatures (`ﬁ` → `fi`), circled or superscript digits
+(`①` → `1`, `²` → `2`) and half-width CJK punctuation. NFC would leave them
+distinct, so an API name pasted from rich text would not match its ASCII
+spelling. NFKC is lossy by design: it is a retrieval normalization, not an
+identity. NFD is rejected because it introduces combining marks and splits
+words. The second NFKC pass recomposes sequences produced by case mapping.
+
+Lowercasing uses only `String.prototype.toLowerCase`, never
+`toLocaleLowerCase`; the Unicode default (root) mapping cannot be changed by
+`LANG`, `LC_ALL` or a Turkish locale:
+
+| Input | Term | Why |
+| --- | --- | --- |
+| `I` | `i` | Default mapping, not the Turkish dotless `ı` |
+| `İ` (U+0130) | `i` + U+0307 | No locale-specific mapping; the combining dot is kept |
+| `ı` (U+0131) | `ı` | Dotless i is a distinct letter |
+| `café` / `cafe` | `café` / `cafe` | There is no accent folding |
+
+There is no stemming (DEC-007) and no accent folding.
+
+### 12.3 Segmentation and identifier splitting
+
+Text is split into maximal letter/digit/mark segments. Two segments form one
+compound only when exactly one `_` or `-` separates them; whitespace, `/`,
+`.`, `:`, `@`, `$`, quotes and every other character end a compound. Each
+segment is split on case and digit boundaries:
+
+| Rule | Example |
+| --- | --- |
+| lower or letter → upper | `useFetch` → `use` + `fetch` |
+| acronym before a capitalized word | `XMLHttpRequest` → `XML` + `Http` + `Request` |
+| letter ↔ digit | `Node22` → `Node` + `22` |
+
+Every part is emitted, and for a split or compound unit the concatenation of
+the parts is emitted too:
+
+| Input | Terms (in order) |
+| --- | --- |
+| `useFetch` | `use`, `fetch`, `usefetch` |
+| `use-fetch` | `use`, `fetch`, `usefetch` |
+| `use_fetch` | `use`, `fetch`, `usefetch` |
+| `USE_FETCH` | `use`, `fetch`, `usefetch` |
+| `XMLHttpRequest` | `xml`, `http`, `request`, `xmlhttprequest` |
+| `packages/core/src/fs-safe.ts` | `packages`, `core`, `src`, `fs`, `safe`, `fssafe`, `ts` |
+| `https://nuxt.com/docs/4.x/api/use-fetch` | `https`, `nuxt`, `com`, `docs`, `4`, `x`, `api`, `use`, `fetch`, `usefetch` |
+
+`useFetch`, `use-fetch` and `use_fetch` share the identifier terms `use`,
+`fetch` and `usefetch`. The original surface form is never lost: every token
+records it in `original` with `start`/`end` UTF-16 offsets, so
+`input.slice(start, end) === original`. It is not emitted as an extra term
+unless it is itself a single normalized word.
+
+Scripts without case or spaces (for example Han) are not word-segmented: a
+run becomes one term. This is a documented limitation, not locale behavior.
+
+### 12.4 Stopword policy
+
+`ENGLISH_STOPWORDS` is a fixed, sorted, ASCII-only English list, frozen and
+versioned with `TOKENIZER_VERSION`. It is applied only when `mode` is
+`query`, and only to `word` tokens: standalone prose terms.
+
+- Index mode (the default) keeps every token, so postings stay complete.
+- Query mode drops `the` in `the fetch`, but never a part of an identifier:
+  `the-fetch` and `theFetch` keep `the`, `fetch` and `thefetch`.
+- Parts, compounds and single words inside a compound are never filtered.
+- Ranking decides which remaining terms matter; a stopword that survives in
+  an identifier is a real signal.
+
+### 12.5 Token record and limits
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `term` | string | Normalized, lowercase searchable term |
+| `kind` | `word`, `part` or `compound` | Standalone word, identifier part or joined form |
+| `original` | string | Exact input substring before normalization |
+| `start` / `end` | number | UTF-16 offsets into the input; `original` is `input.slice(start, end)` |
+
+| Limit | Value | Behavior |
+| --- | --- | --- |
+| Term length | 128 code points | Longer terms are truncated at a code point boundary |
+| Input length | 1 048 576 UTF-16 code units | `TOKENIZER_INPUT_TOO_LARGE`; never truncated |
+
+The term limit is always measured in Unicode code points, never UTF-16 code
+units: the tokenizer truncates by code point and the index parser applies the
+same measure, so a 128-code-point astral term (256 UTF-16 units) is valid.
+
+### 12.6 Inverted index schema
+
+`buildInvertedIndex` accepts chunk records. The chunker itself is a later
+issue: chunks are the unit inputs, and the text is tokenized but never stored
+in the index.
+
+| Field | Rule |
+| --- | --- |
+| `documentId` | Non-empty string of 1–512 characters, no surrounding whitespace or control characters |
+| `chunkId` | Same rule; globally unique across the index |
+| `ordinal` | Non-negative safe integer; unique within its document |
+| `text` | String of at most 262 144 UTF-16 code units |
+
+Unknown fields, missing fields, wrong types, duplicate chunk IDs and duplicate
+document/ordinal pairs are rejected. Documents are sorted by ID and chunks by
+ordinal, so input order never matters.
+
+The payload is strict JSON with exactly these fields:
+
+| Location | Field | Rule |
+| --- | --- | --- |
+| root | `schema` | The string `nuxt-skills-index` |
+| root | `schemaVersion` | Integer `1` |
+| root | `tokenizerVersion` | Non-empty printable string; `1` in this build |
+| root | `documents` | Sorted by `documentId`, unique, each with at least one chunk |
+| root | `terms` | Sorted by UTF-16 code unit, unique, each with at least one posting |
+| root | `stats` | Exact aggregate counts |
+| document | `documentId` / `chunkCount` / `tokenCount` / `chunks` | ID, chunk list length, sum of chunk tokens and the sorted chunk list |
+| chunk | `chunkId` / `ordinal` / `tokenCount` | Global ID, per-document ordinal and emitted token count |
+| term | `term` / `documentFrequency` / `collectionFrequency` / `postings` | Normalized term, distinct documents, total occurrences and sorted postings |
+| posting | `documentId` / `chunkId` / `ordinal` / `termFrequency` / `positions` | Chunk identity, occurrences and strictly ascending token positions |
+| stats | `documentCount` / `chunkCount` / `termCount` / `postingCount` / `tokenCount` | Exact aggregates of the arrays above |
+
+Postings are sorted by `documentId`, then `ordinal`, then `chunkId`.
+`documentFrequency` counts distinct documents, not postings. A document's
+term frequency for a term is the sum of that term's posting frequencies in
+the document. Positions are token emission indices inside the chunk (parts
+and joined forms each occupy one), not character offsets.
+
+Parsing verifies that positions partition each chunk's token stream exactly:
+every position from `0` to `tokenCount - 1` is claimed once. A structurally
+valid but impossible index is rejected with `INDEX_INCONSISTENT`.
+
+### 12.7 Identity and serialization
+
+```text
+indexId = "sha256:" + SHA-256(canonicalJson(indexPayload))
+```
+
+`canonicalJson` sorts object keys and preserves explicit array order, so the
+ID covers every term, posting, position and count. `serializeIndex` writes one
+canonical JSON envelope without a trailing newline:
+
+```json
+{"index":{"documents":[],"schema":"nuxt-skills-index","schemaVersion":1,"stats":{"chunkCount":0,"documentCount":0,"postingCount":0,"termCount":0,"tokenCount":0},"terms":[],"tokenizerVersion":"1"},"indexId":"sha256:<64 hex>"}
+```
+
+`parseIndex` enforces strict JSON (duplicate and prototype keys rejected),
+the exact schema, every cross-field invariant, the limits, byte-for-byte
+canonical form and the content-derived ID. Rebuilding the same chunks yields
+byte-identical output regardless of input order, `LANG`, `LC_ALL`, `TZ` or
+process. The ID is an unkeyed hash: it proves integrity relative to the
+content, not authenticity.
+
+A `tokenizerVersion` different from `TOKENIZER_VERSION` is structurally
+accepted and reported; a consumer must compare it before using the postings
+for queries, because terms from another version may not match.
+
+### 12.8 Verification, reconstruction and lookup
+
+| Function | Contract |
+| --- | --- |
+| `verifyIndex(index)` | Recomputes the ID and revalidates every invariant through the canonical parser; returns `{ id, documentCount, chunkCount, termCount, postingCount, tokenCount }` |
+| `reconstructIndex(index, chunks)` | Rebuilds the postings from the source chunks and requires byte-identical serialization and ID; `INDEX_REBUILD_MISMATCH` otherwise |
+| `lookupTerm(index, term)` | Exact lookup of one normalized term; `null` when absent |
+| `lookupText(index, text, options?)` | Tokenizes (query mode by default), deduplicates by term in first-emission order and returns `{ term, found, postings }` |
+
+### 12.9 Error codes
+
+| Group | Codes |
+| --- | --- |
+| Tokenizer input | `TOKENIZER_INPUT_INVALID`, `TOKENIZER_INPUT_TOO_LARGE` |
+| Build input | `INDEX_INPUT_INVALID`, `INDEX_CHUNK_INVALID`, `INDEX_DUPLICATE_CHUNK`, `INDEX_LIMIT_EXCEEDED` |
+| Parsed document | `INDEX_MALFORMED_JSON`, `INDEX_NOT_CANONICAL`, `INDEX_UNKNOWN_FIELD`, `INDEX_MISSING_FIELD`, `INDEX_INVALID_FIELD`, `INDEX_DUPLICATE`, `INDEX_UNSORTED`, `INDEX_INCONSISTENT`, `INDEX_ID_MISMATCH` |
+| Reconstruction | `INDEX_REBUILD_MISMATCH` |
+
+Codes are stable; consumers match on `code`, never on the message. Messages
+never include a host path.
+
+### 12.10 Limits and security rules
+
+| Limit | Value |
+| --- | --- |
+| Chunks per index | 4 096 (per document and index-wide, on build and parse) |
+| Documents per index | 2 048 |
+| Terms per index | 65 536 |
+| Postings per index | 131 072 |
+| Emitted tokens per index | 1 000 000 |
+| Chunk text | 262 144 UTF-16 code units |
+| Document/chunk ID | 512 characters |
+| Term | 128 code points (tokenizer limit) |
+| Serialized index | 64 MiB |
+| JSON nesting | 16 levels |
+
+- Chunks and serialized indexes are untrusted input: strict JSON parsing,
+  exact field sets, bounded sizes and no evaluation.
+- Hostile keys (`__proto__`, `constructor`, `prototype`) are rejected by the
+  JSON parser and by chunk validation, before any assignment.
+- The index is in memory only; it performs no filesystem or network access.
+- The package keeps zero production dependencies and uses only the Node
+  standard library.
+
+### 12.11 Limitations
+
+- No stemming, accent folding, synonym expansion or word segmentation for
+  scripts without spaces. Han runs become one term.
+- Case mapping and NFKC use the Unicode data of the running Node.js.
+  `TOKENIZER_VERSION` pins this algorithm and the test matrix covers Node 22
+  and 24; a runtime that changes a mapping requires a version review.
+- Segmentation classifies the original code points before normalization, so a
+  compatibility symbol that NFKC would expand to letters (for example U+338F
+  `㎏`) is a separator and contributes no term. `5 ㎏` indexes `5`; `5 kg`
+  indexes `5` and `kg`. Recovering such symbols would need an offset-mapping
+  layer that keeps `original` exact.
+- `parseIndex` verifies that token positions partition each chunk, but two
+  terms can exchange positions without changing the multiset. That semantic
+  forgery is not detected by the parser; `reconstructIndex` against the
+  source chunks catches it.
+- Chunking, persistence of the index in snapshots, query syntax, BM25
+  ranking, packing, filters and the CLI/MCP surfaces are later issues.
+- Positions are token indices; snippet character offsets come from the token
+  records, not from the index.
+- Hashes are unkeyed: integrity, not authenticity.
+- The index is built and verified in memory; there is no on-disk layout.
+## 13. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
-- [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
+- [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
 - [TESTING.md](TESTING.md)
-- [ADR-0002](adr/0002-shared-ts-core-for-cli-and-mcp.md), [ADR-0005](adr/0005-read-only-mcp-mvp.md)
+- [ADR-0002](adr/0002-shared-ts-core-for-cli-and-mcp.md), [ADR-0004](adr/0004-deterministic-lexical-retrieval.md), [ADR-0005](adr/0005-read-only-mcp-mvp.md)

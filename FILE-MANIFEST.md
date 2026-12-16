@@ -12,7 +12,7 @@ fails if a file is missing here or an entry does not exist.
 | `REQUIREMENTS.md` | Functional and non-functional requirements with verification and phase | Audit: unique `REQ-*` IDs and resolvable references |
 | `PROVENANCE.md` | Source records, hashing, licence policy and untrusted-content model | Reviewed against ADR-0010; audit link check |
 | `HARNESSES.md` | Skills/AGENTS.md/adapter strategy and host capability matrix | Reviewed against ADR-0011; matrix evidence rule checked in evaluation |
-| `API.md` | Implemented core contracts (content, registry, snapshot, config and session) plus planned CLI and MCP contracts, schemas, limits and exit codes | Core tests in the main repository; contract tests when M2/M3 land; audit link check |
+| `API.md` | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus planned CLI and MCP contracts, schemas, limits and exit codes | Core tests in the main repository; contract tests when M2/M3 land; audit link check |
 | `TESTING.md` | Test pyramid, determinism, security, host and fixture methodology | Reviewed against the internal quality gates; audit link check |
 | `OBSERVABILITY.md` | Signals, schemas, metric and span catalogs, privacy rules | Schema tests when M4 lands; audit link check now |
 | `RELEASE.md` | Branch topology, staging, promotion, artifacts and rollback | Reviewed against ADR-0007; release checklist exercised in M4 |

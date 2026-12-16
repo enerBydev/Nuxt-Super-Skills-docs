@@ -18,7 +18,7 @@ what is specified, what is planned, and what has been verified.
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and non-functional requirements with verifiable criteria |
 | [PROVENANCE.md](PROVENANCE.md) | Source records, hashing, licensing and untrusted-content model |
 | [HARNESSES.md](HARNESSES.md) | Agent Skills, AGENTS.md, adapter strategy and host matrix |
-| [API.md](API.md) | Implemented core content model and source registry plus the planned CLI commands, MCP tools/resources, schemas and exit codes |
+| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the planned CLI commands, MCP tools/resources, schemas and exit codes |
 | [TESTING.md](TESTING.md) | Test pyramid, determinism, security, host and fixture strategy |
 | [OBSERVABILITY.md](OBSERVABILITY.md) | What is monitored, measured, traced, observed and tested |
 | [RELEASE.md](RELEASE.md) | Branch topology, staging, snapshots, promotion and rollback |

@@ -5,7 +5,8 @@ the behavioral tests of `@nuxt-skills/core`: the schema/version contract, the
 content model for skills and references, the source registry and lockfile
 with SHA-256 hashing and locked-content verification, the immutable
 snapshot store with canonical JSON, atomic staging and full verification,
-and configuration resolution with project-local session pinning.
+configuration resolution with project-local session pinning, and the
+deterministic tokenizer and inverted index.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -111,8 +112,15 @@ Per package:
   isolation, strict TOML subset, unsafe paths, symlinked config/session/store,
   verified pinning, corrupt-session fail-closed, unavailable snapshots,
   immutable loaded objects, rollback, interleaved isolation, concurrent
-  activation convergence and real exit codes) are implemented in M1.
-  Tokenizer, ranking, packing and provenance are planned.
+  activation convergence and real exit codes) and the tokenizer and inverted
+  index (cross-process locale/time-zone determinism, identifier-separator
+  equivalence with preserved originals, acronym/digit/Unicode/path/URL cases,
+  stopword policy, empty/huge/hostile inputs, stable posting order,
+  byte-identical rebuilds, file-order independence, canonical serialization,
+  duplicate documents, malformed payloads, limits (including astral term
+  lengths measured in code points and the index-wide chunk count), ID
+  verification, reconstruction and lookups) are implemented in M1.
+  Query parsing, ranking, packing and provenance are planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
@@ -155,6 +163,9 @@ the temp tree, atomic rename, idempotent install).
 - Session: exactly five fields, snapshot/hash formats, real UTC timestamps,
   canonical serialization and the frozen error-to-exit-code table
   (implemented in M1; see [API.md](API.md) §11).
+- Index: schema and tokenizer versions, sorted and unique documents, terms
+  and postings, position partition, aggregate stats, canonical envelope and
+  the content-derived ID (implemented in M1; see [API.md](API.md) §12).
 
 ## 7. End-to-end tests
 
@@ -175,8 +186,10 @@ verified manually with the same script and its evidence stored internally.
 Method:
 
 - Run the same query three times in one process and in three processes.
-- Vary `TZ` (UTC, America/Los_Angeles), `LANG`/`LC_ALL` (C, es_ES.UTF-8) and
-  file creation order.
+- Vary `TZ` (UTC, America/Los_Angeles), `LANG`/`LC_ALL` (C, es_ES.UTF-8,
+  tr_TR.UTF-8) and file creation order.
+- The tokenizer and index suites already do this for their outputs: child
+  processes with different locales and time zones must emit identical bytes.
 - Compare raw bytes, not parsed objects.
 - Include `search`, `get`, packed output and MCP tool responses.
 - Assert that scores are rounded and ordering tie-breakers are applied.

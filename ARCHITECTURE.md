@@ -100,8 +100,8 @@ may import core and interface entry points but not the reverse.
 | `content` | Parse skills/references metadata and build knowledge units |
 | `snapshot` | Build, verify, read and garbage-collect immutable snapshots |
 | `session` | Verify, pin and atomically activate a project session (implemented) |
-| `tokenizer` | Deterministic Unicode-aware token normalization |
-| `index-builder` | Build the inverted index from a snapshot |
+| `tokenizer` | Deterministic Unicode-aware tokens, identifier splitting and stopwords (implemented) |
+| `index-builder` | Content-addressed inverted index from chunks (implemented) |
 | `query` | Parse a query, retrieve candidates and apply filters |
 | `ranking` | Versioned BM25-style scoring with stable tie-breakers |
 | `pack` | Fit ranked chunks into a token budget with provenance overhead |
@@ -110,16 +110,23 @@ may import core and interface entry points but not the reverse.
 | `fs-safe` | Confined path resolution, size limits and symlink policy |
 | `json` | Canonical JSON serialization for hashes and output |
 
-`config` and `session` are implemented in M1. Paths: home
-`<OS home>/.nuxt-skills`, user config `<home>/config.toml`, project config
-`<project>/nuxt-skills.toml`, session
+`config`, `session`, `tokenizer` and `index-builder` are implemented in M1.
+Paths: home `<OS home>/.nuxt-skills`, user config `<home>/config.toml`,
+project config `<project>/nuxt-skills.toml`, session
 `<project>/.nuxt-skills/session.json` and snapshot store
 `<home>/snapshots`. Precedence is explicit overrides > environment
 (`NUXT_SKILLS_HOME`, `NUXT_SKILLS_SNAPSHOT`) > project config > user config >
 defaults. The session document is canonical JSON with `schemaVersion`,
 `snapshotId`, `createdAt`, `toolVersion` and `configHash`; activation verifies
-the target snapshot and atomically renames an exclusive temporary file. The
-exact contract is in [API.md](API.md) §11.
+the target snapshot and atomically renames an exclusive temporary file.
+
+Tokenization is NFKC-normalized, lowercased with the Unicode default mapping
+(never a locale one), split on case and digit boundaries, and preserves the
+original surface form with offsets. The inverted index is built from chunks,
+sorts documents, terms and postings by content, and carries a content-derived
+`sha256:` ID over its canonical JSON payload; rebuilding the same input is
+byte-identical. Query parsing, BM25 ranking and packing are later M1 issues.
+The exact contracts are in [API.md](API.md) §11 and §12.
 
 ### 4.3 Interface layer
 
