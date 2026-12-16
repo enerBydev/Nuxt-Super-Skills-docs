@@ -970,8 +970,9 @@ label, a field and machine-readable details.
 
 Status: **implemented in M1** for code-aware tokenization and the
 content-addressed inverted index built from chunks. Query parsing and BM25
-ranking are implemented in section 13; packing, the CLI and MCP are later
-issues; the index is not persisted inside snapshots yet.
+ranking are implemented in section 13 and token-budget packing in section
+14; the CLI and MCP are later issues; the index is not persisted inside
+snapshots yet.
 
 ### 12.1 API
 
@@ -1222,8 +1223,8 @@ never include a host path.
 ## 13. Query parsing and BM25 ranking (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for the MVP query grammar and versioned BM25
-ranking over the inverted index. Packing into a token budget, the CLI, the
-MCP server and index persistence are later issues.
+ranking over the inverted index. Token-budget packing is implemented in
+section 14; the CLI, the MCP server and index persistence are later issues.
 
 ### 13.1 API
 
@@ -1413,16 +1414,218 @@ every matching chunk with score `0` in tie-break order.
 - No stemming, accent folding or synonym expansion (inherited from the
   tokenizer).
 - Ranking is lexical BM25 only; no embeddings, no learned re-ranking.
-- Packing into a token budget, snippets, provenance records, the CLI and the
-  MCP server are later issues; this module returns ranked records only.
+- Snippets, provenance records, the CLI and the MCP server are later
+  issues; this module returns ranked records only. Packing consumes them in
+  section 14.
 - Source priority is supplied by the caller; ranking does not read the
   registry.
 - The golden fixture is a fixture corpus, not a quality claim about the final
   corpus.
 
-## 14. Related documents
+## 14. Token-budget packing (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1** for packing ranked hits into a token budget
+with complete provenance. Snippet extraction, citation formatting, the CLI
+and the MCP server are later issues.
+
+### 14.1 API
+
+| Export | Purpose |
+| --- | --- |
+| `packHits(hits, options)` | Pack ranked hits into a token budget; pure and locale-independent |
+| `PACK_VERSION` / `PACK_POLICY` / `PACK_SEPARATOR_TOKENS` | Algorithm version (`pack-v1`), frozen policy and separator token count |
+| `PACK_LIMITS` | Budget, hit, source-ID, field and text limits |
+| `PackContent` / `PackOptions` | Content/provenance record and options |
+| `PackResult` / `PackedChunk` / `PackSkipped` | Result, included chunk and excluded hit records |
+| `PackReason` / `PackSkipReason` | Stable result and skip reason codes |
+| `PackError` / `isPackError(value)` / `PACK_ERROR_CODES` | Typed packing error, narrowing helper and stable code tuple |
+
+`packHits` is pure: it reads no environment variable, locale, clock or global
+mutable state.
+
+### 14.2 Input
+
+```text
+packHits(hits, { maxTokens, contents })
+```
+
+- `hits` is the ranked hit list. It must be the strict total order produced by
+  `rankIndex` (score descending, source priority descending, document ID
+  ascending by UTF-16 code unit, chunk ordinal ascending); an inverted or
+  equal pair is `PACK_HIT_ORDER_INVALID` rather than silently repacked.
+- `contents` supplies the text and provenance of each chunk ID:
+  `{ chunkId, text, sourceIds, licence }`. `sourceIds` may be empty for
+  authored content; a licence and the chunk ID are always required. Source
+  IDs are sorted and deduplicated in the output, so their input order does
+  not matter; duplicates are rejected.
+- Every hit needs one content record (`PACK_CONTENT_MISSING`). Extra content
+  records are validated and then ignored.
+- A hit carries `chunkId` and `documentId` (required labels), `ordinal`
+  (non-negative safe integer), `score` (finite number), `skill` and `source`
+  (optional nullable labels) and `sourcePriority` (non-negative safe integer,
+  default 0).
+
+### 14.3 Token accounting
+
+The cost of one included chunk is content plus a documented provenance
+overhead, counted with the versioned tokenizer in `index` mode (all emitted
+tokens count; `query` mode would drop stopwords and undercount):
+
+```text
+TOKEN(value) = tokenize(value, { mode: "index" }).length
+
+content    = TOKEN(text)
+chunkId    = TOKEN(chunkId)
+licence    = TOKEN(licence)
+sourceIds  = sum(TOKEN(sourceId) for sourceId in sorted unique sourceIds)
+separators = PACK_SEPARATOR_TOKENS * (sourceIds.length + 1)
+overhead   = chunkId + licence + sourceIds + separators
+total      = content + overhead
+```
+
+The separators are one token per source ID (the delimiter before it in the
+provenance prefix) plus one token separating the record from the next. The
+other hit fields (document ID, ordinal, score, skill, source, source
+priority) are metadata copied from the ranked hit and cost zero under this
+formula. Every packed record exposes `contentTokens`, `overheadTokens`,
+`totalTokens` and the `overhead` breakdown, so a consumer can recompute the
+cost; no term is estimated.
+
+This is an accounting contract, not a measurement of a concrete renderer:
+the future CLI/MCP formatter must fit in it or bump `PACK_VERSION` with a new
+formula.
+
+### 14.4 Selection and budget invariant
+
+Hits are visited once, in the given order. A chunk is included only when its
+total cost is less than or equal to the tokens still remaining; otherwise it
+is skipped and the walk continues. The packed list is therefore a
+subsequence of the ranking: no reordering and no look-ahead. Greedy is not
+optimal (a skipped large chunk can leave room for several smaller, lower
+ranked ones), and that is the documented policy.
+
+Invariant: let `remaining` start at `maxTokens >= 1` and `included` be empty.
+A chunk is included only if `cost <= remaining`, and then
+`remaining := remaining - cost`. By induction `remaining >= 0` after every
+step and `remaining + sum(included) = maxTokens`, so `sum(included)` never
+exceeds the budget for any input. Since `remaining` never exceeds
+`maxTokens`, a chunk costing more than the whole budget is never included,
+whatever its position. A chunk is emitted whole or not at all.
+
+Each excluded hit is reported in `skipped` with its cost, the remaining
+budget at that point and a reason: `CHUNK_TOO_LARGE` when the chunk costs more
+than the whole budget (it can never fit) or `BUDGET_EXHAUSTED` when it would
+fit the budget but not what is left.
+
+### 14.5 Result shape and reason codes
+
+```json
+{
+  "packVersion": "pack-v1",
+  "maxTokens": 128,
+  "usedTokens": 101,
+  "remainingTokens": 27,
+  "totalHits": 5,
+  "packedCount": 1,
+  "reason": "PACKED",
+  "packed": [
+    {
+      "chunkId": "skills/nuxt-routing/SKILL.md#0",
+      "documentId": "skills/nuxt-routing/SKILL.md",
+      "ordinal": 0,
+      "score": 2.516441,
+      "skill": "nuxt-routing",
+      "source": null,
+      "sourcePriority": 200,
+      "sourceIds": ["nuxt-docs", "vue-router-docs"],
+      "licence": "MIT",
+      "contentTokens": 74,
+      "overheadTokens": 27,
+      "totalTokens": 101,
+      "overhead": { "chunkId": 9, "licence": 1, "sourceIds": 5, "separators": 3 },
+      "text": "chunk text, complete"
+    }
+  ],
+  "skipped": [
+    {
+      "chunkId": "sources/nuxt-docs/docs/routing.md#1",
+      "totalTokens": 140,
+      "remainingTokens": 27,
+      "reason": "BUDGET_EXHAUSTED"
+    }
+  ]
+}
+```
+
+| `reason` | Meaning |
+| --- | --- |
+| `PACKED` | At least one chunk was included |
+| `NO_HITS` | The hit list was empty; nothing to pack |
+| `BUDGET_INSUFFICIENT` | There were hits but none fit; `packed` is empty |
+
+`BUDGET_INSUFFICIENT` is the zero-chunk outcome: the result never contains
+partial content. `usedTokens` equals the sum of `packed[].totalTokens` and
+`remainingTokens` equals `maxTokens - usedTokens`.
+
+### 14.6 Determinism
+
+The packer reads no locale, environment, clock or global mutable state.
+Strings compare by UTF-16 code unit (never `localeCompare`), source IDs are
+sorted before costing and output, records are built in a fixed field order,
+and the order of the `contents` array does not matter. The same logical input
+produces byte-identical output across processes, locales and time zones.
+
+### 14.7 Limits
+
+| Limit | Value |
+| --- | --- |
+| Budget (`maxTokens`) | 1–32000 (the CLI range is 64–32000) |
+| Hits per call | 50 |
+| Source IDs per chunk | 64 |
+| Identifier, source ID or licence | 512 characters |
+| Chunk text | 1048576 UTF-16 code units |
+
+### 14.8 Errors
+
+| Code | Meaning |
+| --- | --- |
+| `PACK_INPUT_INVALID` | Hits or contents not arrays, unknown option, too many hits |
+| `PACK_BUDGET_INVALID` | Missing, zero, negative, non-integer, non-finite or too large budget |
+| `PACK_HIT_INVALID` | Malformed hit record |
+| `PACK_HIT_DUPLICATE` | The same chunk ID appears twice in `hits` |
+| `PACK_HIT_ORDER_INVALID` | Hits are not in strict ranking order |
+| `PACK_CONTENT_INVALID` | Malformed content record |
+| `PACK_CONTENT_DUPLICATE` | Two content records for one chunk ID |
+| `PACK_CONTENT_MISSING` | A hit has no content record |
+
+### 14.9 Golden fixture
+
+`packages/core/test/fixtures/golden/pack-routing.json` is generated from real
+code over the same fixture corpus as the search golden. For six queries it
+stores the pack result at budgets 128, 64, 32 and 1, plus one exact-boundary
+case (the first packed chunk's cost of the first query). Provenance records
+each corpus document's ID, origin, synthetic flag, SHA-256, parsed source IDs
+and licence, the pack/ranking/tokenizer versions, the policy, the budgets and
+the index ID. Regeneration is `UPDATE_GOLDEN=1 npm test -w @nuxt-skills/core`;
+the normal test compares the whole file byte for byte.
+
+### 14.10 Limitations
+
+- The overhead formula is an accounting contract for the documented
+  provenance prefix, not a byte-exact measurement of a renderer; the CLI/MCP
+  formatter is a later issue.
+- Costs depend on the tokenizer contract of the same build (API §12). The
+  golden records `tokenizerVersion`; a tokenizer change changes costs even
+  under the same `PACK_VERSION`.
+- Packing validates hit shape and order but trusts the caller's metadata: it
+  does not rebuild the index or resolve provenance from the registry.
+- Greedy selection is not optimal and never reorders; a lower-ranked small
+  chunk can be included after a higher-ranked one was skipped.
+- Snippet extraction, citation formatting, CLI/MCP rendering, index
+  persistence and provenance resolution are later issues.
+## 15. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
-- [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`)
+- [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`, `REQ-F-018`)
 - [TESTING.md](TESTING.md)
 - [ADR-0002](adr/0002-shared-ts-core-for-cli-and-mcp.md), [ADR-0004](adr/0004-deterministic-lexical-retrieval.md), [ADR-0005](adr/0005-read-only-mcp-mvp.md)

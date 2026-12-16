@@ -124,8 +124,13 @@ Per package:
   (grammar and rejected operators, the 512-code-point limit, filters,
   total ordering with crafted ties, BM25 monotonicity and exact scores,
   filter-order invariance, empty results, locale independence and the
-  byte-identical golden fixture) are implemented in M1.
-  Packing and provenance are planned.
+  byte-identical golden fixture) and token-budget packing (shrinking-budget
+  sweeps that never exceed the budget, exact-boundary and oversized chunks,
+  greedy ranking-order subsequence, preserved chunk ID/source IDs/licence,
+  no truncation, zero-chunk reason codes, duplicate and malformed
+  budgets/hits/contents, empty inputs, insertion-order and locale
+  independence with child processes and the byte-identical golden fixture)
+  are implemented in M1. Provenance resolution is planned.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
