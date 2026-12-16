@@ -301,8 +301,9 @@ Fake secrets are constructed at test time and never resemble a live credential.
 - Malicious-content fixtures kept inert (text only).
 - The shipped content package is an integration fixture of its own:
   `test/content-package.test.mjs` loads the real corpus, proves unique
-  topic ownership and router-table agreement, resolves every source ID and
-  recomputes every locked hash.
+  topic ownership, router-table agreement and a frozen expected topic set
+  (count, per-domain counts and a SHA-256 of the sorted topics), resolves
+  every source ID and recomputes every locked hash.
 - Golden outputs are versioned and updated only with a reviewed diff (see
   section 8 for the `UPDATE_GOLDEN` → `ACCEPT_GOLDEN` protocol).
 - The registry fixtures declare official Nuxt, Vue and Vue Router sources and
