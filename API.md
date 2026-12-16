@@ -1809,7 +1809,112 @@ never include an absolute host path or environment data.
 - The citation is a machine-stable one-line format, not a final
   human-prose bibliography.
 
-## 16. Related documents
+## 16. Core public API surface and stability (`@nuxt-skills/core`, implemented)
+
+Status: **implemented in M1**. This section freezes the public surface of
+`@nuxt-skills/core` and documents how it may change. The exact,
+machine-readable list is `packages/core/api/public-api.json`; the tables in
+sections 8–15 summarize it.
+
+### 16.1 One entry point
+
+- `packages/core/src/index.ts` is the only public entry point. It contains
+  explicit export lists grouped by domain; it never uses `export *` and
+  never re-exports a module wholesale.
+- The package `exports` map exposes exactly `.` (the built entry point) and
+  `./public-api.json` (the frozen contract). Deep imports such as
+  `@nuxt-skills/core/dist/registry.js` fail with
+  `ERR_PACKAGE_PATH_NOT_EXPORTED`.
+- Internal modules, test support and file-private helpers are implementation
+  details. They are not importable and their names do not appear in the
+  contract.
+
+### 16.2 Frozen inventory (API version 1.0.0)
+
+The contract has **332 exported names**: **193** have a runtime value
+(179 value-only plus 14 classes, which are also types) and **153** are
+type-only. The 17 documented groups are:
+
+| Group | Exports | Domain |
+| --- | --- | --- |
+| `schema` | 9 | Knowledge schema descriptor and version helpers |
+| `content-types` | 7 | Skills, references, corpus, ownership and limits |
+| `content-errors` | 7 | Content error codes, typed error and narrowing helper |
+| `content` | 4 | Frontmatter subset parsing and confined corpus loading |
+| `hash` | 9 | SHA-256, text normalization and text/binary classification |
+| `registry` | 37 | Source registry, lockfile, licence policy and locked content |
+| `json` | 14 | Canonical JSON and strict JSON parsing |
+| `fs-safe` | 24 | Confined paths, bounded no-follow reads and durable writes |
+| `snapshot` | 53 | Immutable content-addressed snapshot store |
+| `config` | 29 | Configuration precedence, paths and storage hash |
+| `session` | 21 | Session document, pinning and atomic activation |
+| `tokenizer` | 14 | Code-aware deterministic tokenization |
+| `index` | 30 | Content-addressed inverted index |
+| `query` | 13 | Strict MVP query parser and exit codes |
+| `ranking` | 17 | Versioned BM25 ranking |
+| `pack` | 20 | Token-budget packing with provenance |
+| `provenance` | 24 | Source records, citations and cited content |
+
+### 16.3 Stability promise
+
+The API version (`apiVersion`) follows SemVer and is independent of the npm
+package version:
+
+- **MAJOR**: an export is removed or renamed, or its signature, documented
+  value or type changes incompatibly.
+- **MINOR**: an export is added; existing exports keep their contract.
+- **PATCH**: a compatible correction that changes no exported signature,
+  documented value or type.
+
+Within a major version no documented export is removed, renamed or changed
+incompatibly. Error `code` values, frozen constant tuples, canonical
+serialization formats and the frozen exit-code tables are part of the
+contract, not implementation details.
+
+### 16.4 Changing the public API
+
+1. Change `src/index.ts` inside an existing `@public-api-group` block with an
+   explicit export list.
+2. Choose the next `apiVersion` with the SemVer rule above.
+3. Run
+   `UPDATE_PUBLIC_API=1 PUBLIC_API_VERSION=<next> npm test -w @nuxt-skills/core`.
+   The run rewrites `api/public-api.json` and fails on purpose.
+4. Add a `## <next>` section to `packages/core/API-CHANGELOG.md` naming every
+   added, removed or changed export.
+5. Update this section, run the full suite and include the contract diff in
+   the pull request.
+
+### 16.5 Packaging contract
+
+`npm pack` ships only `dist/*.js`, `dist/*.d.ts`, `api/public-api.json`,
+`package.json`, `README.md` and `LICENSE`. Tests, fixtures, TypeScript
+sources, source maps and internal documentation are never packed.
+
+### 16.6 Verification
+
+`packages/core/test/public-api.test.mjs` asserts the exact export list in
+both directions (missing and extra names are reported), each export kind,
+group and signature fingerprint, the replayed version history and changelog,
+and the absence of internal or test-support exports. It then runs a real
+`npm pack`, extracts the tarball into a temporary consumer outside the
+repository and, from that installed artifact only, imports every declared
+export, type-checks every declared type and runs the full offline pipeline:
+corpus load → registry/lockfile → snapshot build and verify → index →
+query/ranking → packing → provenance citation. The consumer must resolve its
+own `node_modules` copy, never the workspace source.
+
+### 16.7 Limitations
+
+- Fingerprints are structural: the TypeScript declaration text plus the
+  runtime shape and value. They catch a changed signature or constant, not a
+  behavior change hidden behind an unchanged signature; behavioral tests
+  cover the latter.
+- The contract proves the artifact's own consistency, not authenticity: the
+  hashes are unkeyed, as in sections 9 and 10.
+- Runtime evidence is Linux-only; Windows and macOS are not claimed until the
+  M4 CI matrix runs.
+
+## 17. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [REQUIREMENTS.md](REQUIREMENTS.md) (`REQ-F-003`, `REQ-F-004`, `REQ-F-005`, `REQ-F-011`, `REQ-F-013`, `REQ-F-017`, `REQ-F-018`)

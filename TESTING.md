@@ -139,6 +139,18 @@ Per package:
   cross-process byte stability under different LANG/LC_ALL/TZ,
   absolute-path/environment leakage, licence fail-closed content,
   multi-source citations and content validation) are implemented in M1.
+- `core` public API contract (`packages/core/test/public-api.test.mjs`):
+  the exact export list in both directions, each export kind, group and
+  signature fingerprint against `packages/core/api/public-api.json`; the
+  replayed version history and the `API-CHANGELOG.md` note; the absence of
+  internal modules and test-support helpers; a real `npm pack` whose tarball
+  contains only the intended files; and a temporary consumer outside the
+  repository that imports every declared export and type from the installed
+  tarball and runs the full offline pipeline (corpus, registry/lockfile,
+  snapshot build/verify, index, query/ranking, packing, provenance citation)
+  twice with byte-identical output. Regenerate the contract only with
+  `UPDATE_PUBLIC_API=1 PUBLIC_API_VERSION=<next>` after a documented
+  version bump.
 - `cli`: argument parsing, exit-code mapping, output rendering.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.

@@ -111,6 +111,17 @@ may import core and interface entry points but not the reverse.
 | `json` | Canonical JSON serialization for hashes and output |
 
 `config`, `session`, `tokenizer`, `index-builder`, `query`, `ranking`, `pack` and `provenance` are implemented in M1.
+
+The public boundary of the core is exactly `packages/core/src/index.ts`: it
+re-exports an explicit, grouped list of names and the package `exports` map
+exposes only the entry point and `./public-api.json`. Internal modules and
+test support are not importable. The frozen contract
+(`packages/core/api/public-api.json`) carries a SemVer `apiVersion`
+independent of the npm package version, and the stability promise and change
+process are documented in [API.md](API.md) §16. A change to an export without
+a matching contract version and changelog entry fails
+`packages/core/test/public-api.test.mjs`, which also packs and consumes the
+real tarball outside the repository.
 Paths: home `<OS home>/.nuxt-skills`, user config `<home>/config.toml`,
 project config `<project>/nuxt-skills.toml`, session
 `<project>/.nuxt-skills/session.json` and snapshot store
