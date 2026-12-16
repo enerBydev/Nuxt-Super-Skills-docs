@@ -104,13 +104,13 @@ may import core and interface entry points but not the reverse.
 | `index-builder` | Content-addressed inverted index from chunks (implemented) |
 | `query` | Parse a query, retrieve candidates and apply filters |
 | `ranking` | Versioned BM25-style scoring with stable tie-breakers |
-| `pack` | Fit ranked chunks into a token budget with provenance overhead |
+| `pack` | Fit ranked chunks into a token budget with provenance overhead (implemented) |
 | `provenance` | Resolve source records into citations and metadata |
 | `observability` | Structured local logs, metrics and spans with redaction |
 | `fs-safe` | Confined path resolution, size limits and symlink policy |
 | `json` | Canonical JSON serialization for hashes and output |
 
-`config`, `session`, `tokenizer` and `index-builder` are implemented in M1.
+`config`, `session`, `tokenizer`, `index-builder`, `query`, `ranking` and `pack` are implemented in M1.
 Paths: home `<OS home>/.nuxt-skills`, user config `<home>/config.toml`,
 project config `<project>/nuxt-skills.toml`, session
 `<project>/.nuxt-skills/session.json` and snapshot store
@@ -125,9 +125,9 @@ Tokenization is NFKC-normalized, lowercased with the Unicode default mapping
 original surface form with offsets. The inverted index is built from chunks,
 sorts documents, terms and postings by content, and carries a content-derived
 `sha256:` ID over its canonical JSON payload; rebuilding the same input is
-byte-identical. Query parsing and versioned BM25 ranking are implemented in
-M1; packing is a later issue. The exact contracts are in [API.md](API.md)
-§11, §12 and §13.
+byte-identical. Query parsing, versioned BM25 ranking and token-budget
+packing are implemented in M1. The exact contracts are in [API.md](API.md)
+§11, §12, §13 and §14.
 
 ### 4.3 Interface layer
 
