@@ -477,7 +477,9 @@ nuxt-skills snapshot activate <id> [--json]
   `loadSession` refuses a config pin that disagrees with the session, a
   project config that pins another ID must be updated separately
   (`init --force`) after activation. A running process keeps the pin it
-  already loaded. Activating the previous ID is the rollback.
+  already loaded. Activating the previous ID is the rollback. A global
+  `--snapshot` override that disagrees with the ID to activate is exit 2
+  (`USAGE_SNAPSHOT_CONFLICT`); an equal one is accepted.
 
 `snapshot` envelopes use `command: "snapshot"`; `data.action` names the
 subcommand. `show`, `verify` of one ID and `activate` also set the envelope
