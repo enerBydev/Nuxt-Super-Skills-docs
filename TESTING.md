@@ -225,7 +225,16 @@ Per package:
   and also end in 0, an invalid configuration must be moved aside before
   `init` and end in 0, an unpinned environment must name the verified
   snapshot, and a symlinked session directory must be named a directory in
-  the remediation.
+  the remediation. Round 3 adds a table-driven problem matrix:
+  `DOCTOR_PROBLEM_IDS` is enumerated, each broken environment is constructed
+  in a fresh sandbox and the exact printed remediation is executed from
+  outside the project through the shim; doctor must then exit 0 and stop
+  reporting the ID. Non-executable remediations (a bundle path doctor cannot
+  know, and `NODE_UNSUPPORTED`) are asserted false and documented. It also
+  covers dangling session-file and session-directory symlinks (exit 4, the
+  same as `verify`), a stale pin whose session target is missing
+  (remediation names the verified configuration pin), and an invalid config
+  whose custom store is declared in the user config.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 

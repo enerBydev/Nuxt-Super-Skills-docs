@@ -655,7 +655,7 @@ and never executed.
 | `index` | `{ persisted: false, available, state: "ready"\|"invalid"\|"unavailable", reason }`; this build derives the index in memory and persists nothing |
 | `docs` | `[{ name: "public"\|"internal", path, state: "present"\|"absent"\|"invalid" }]` |
 | `paths` | `[{ role: "config"\|"session"\|"store"\|"sessionDirectory", path, kind, mode, readable, writable, executable }]` in that order |
-| `problems` | `[{ id, severity: "error"\|"warning", message, remediation }]` in fixed probe order |
+| `problems` | `[{ id, severity: "error"\|"warning", message, remediation, remediationExecutable }]` in fixed probe order; `remediationExecutable` is false only when the command needs a path doctor cannot know or is an action, not a command |
 
 Exit codes: 0 healthy (warnings allowed); 4 integrity inconsistency (stale
 config/session pin, corrupt session, altered snapshot, unsafe store entry
@@ -672,20 +672,38 @@ user, PID or uptime. The resolved absolute paths and permission modes are
 part of the report by contract (as with `init --json`), so they are its only
 host-dependent values; two runs in the same environment are byte-identical.
 
-Remediation is chosen so the printed command heals the reported state:
-`nuxt-skills init --force --snapshot <id>` rewrites the configuration pin and
-the session when a configuration pin exists (a bare `snapshot activate`
-would leave the configuration on the broken ID and the next run would fail
-with a stale-pin mismatch), while `nuxt-skills snapshot activate <id>` is
-used only when no configuration pin exists. An unparseable configuration is
-moved aside first: `mv <config> <config>.invalid && nuxt-skills init --force
---snapshot <id>`. Other forms: `nuxt-skills update --bundle <dir>
-[--activate]` (followed by `init --force --snapshot <id>` when a pin
-exists), `chmod ... <path>`, `git submodule update --init docs/<name>` and,
-for an invalid pinned snapshot with no verified alternative,
-`rm -rf <snapshot-dir> && nuxt-skills update --bundle <dir>` plus the pin
-step. When a verified snapshot exists, its ID is printed instead of
-`<snapshot-id>`.
+Remediation is chosen so the printed command heals the reported state.
+Commands that resolve the project are prefixed with `cd <project> &&` so
+they are exact from any working directory:
+
+- `nuxt-skills init --force --snapshot <id>` rewrites the configuration pin
+  and the session. `--force` is required whenever a session document may
+  exist (a bare `init --snapshot` is refused with
+  `USAGE_INIT_ALREADY_CONFIGURED`) and is a no-op when nothing exists. A
+  bare `snapshot activate` is used only when no configuration pin exists;
+  otherwise it would leave the configuration on a broken ID and the next run
+  would fail with a stale-pin mismatch.
+- `rm <link> && cd <project> && nuxt-skills init --force --snapshot <id>` for a symlinked
+  session file or directory. A symlink is classified by `lstat` before
+  readability, so a dangling link is `SESSION_SYMLINK` (exit 4, the same
+  code `verify` returns) and never `SESSION_UNREADABLE`/`SESSION_MISSING`.
+- `mv <config> <config>.invalid && cd <project> && nuxt-skills init --force
+  --snapshot <id>` for an unparseable or non-regular configuration, which
+  `init` cannot resolve in place.
+- `nuxt-skills update --bundle <dir>` (followed by the pin step when a pin
+  exists) for a missing or invalid store or snapshot with no verified
+  alternative. No bundle path is knowable, so the command keeps
+  `<bundle-directory>` and is marked `remediationExecutable: false`.
+- `chmod ... <path>`, `git submodule update --init docs/<name>` and
+  `rm -rf <snapshot-dir> && nuxt-skills update --bundle <dir>` for the
+  remaining cases.
+
+When a verified snapshot is installed, its ID is printed instead of
+`<snapshot-id>`: the session pin first, then the configuration pin, then
+store order. `NODE_UNSUPPORTED` is an action rather than a command and is
+also marked `remediationExecutable: false`. Every problem ID is enumerated by
+`DOCTOR_PROBLEM_IDS` and covered by a table-driven test that constructs the
+environment and executes the remediation unless it is marked non-executable.
 
 ### 4.10 `adapter`
 
