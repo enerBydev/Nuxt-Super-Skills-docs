@@ -803,16 +803,21 @@ the M3-001 server; The server pins the session snapshot once at startup (M3-002)
   protocol output is produced and it exits 1. A second signal terminates
   immediately and a transport failure exits 1. A handler that ignores the
   abort and keeps its own referenced timers can delay the actual process
-  exit even though the server has stopped; M3-005 owns that hardening.
+  exit even though the server has stopped; the server cannot preempt
+  arbitrary handler code, so this remains a documented limitation (M3-005
+  pins the guarantees it can make: zero in-flight requests and no late
+  response).
 - Lifecycle ordering (`initialize` first, `notifications/initialized`
   before normal operation) is not enforced: each valid method is answered
-  independently. M3-004/M3-005 may harden it.
+  independently. This remains a documented limitation.
 - Known limitations: `JSON.parse` keeps the last value of a duplicated JSON
   member and the server never merges untrusted objects, so a duplicate can
   only select one bounded value; a handler that ignores its abort signal may
-  keep running after `TIMEOUT` until M3-005 hardens cancellation; there is no
-  idle read timeout (the host owns the pipe lifetime), so a client that never
-  sends a newline keeps the process waiting with a bounded buffer.
+  keep running after `TIMEOUT` - the response is already sent, the in-flight
+  count is back to zero and no late response is written, but the handler
+  itself cannot be preempted; there is no idle read timeout (the host owns
+  the pipe lifetime), so a client that never sends a newline keeps the
+  process waiting with a bounded buffer.
 
 ### 5.2 Tools (M3-002, implemented)
 
