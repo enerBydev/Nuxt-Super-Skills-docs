@@ -778,11 +778,11 @@ the M3-001 server; The server pins the session snapshot once at startup (M3-002)
   prompts, no sampling, no elicitation, no logging capability beyond stderr
   and no experimental capability is ever declared.
 - `ping` returns `{}`. `tools/list` returns the six tools of §5.2 and
-  `tools/call` dispatches them; `resources/list` returns
-  `{"resources": []}` until M3-003. `notifications/initialized` is
-  accepted and produces no response. Unknown methods return `-32601`;
-  `resources/read`, `prompts/list`, `sampling/createMessage` and
-  `elicitation/create` are still unknown.
+  `tools/call` dispatches them; `resources/list` and `resources/read`
+  serve the `nuxt-skills://` resources of §5.3. `notifications/initialized`
+  is accepted and produces no response. Unknown methods return `-32601`;
+  `resources/subscribe`, `prompts/list`, `sampling/createMessage` and
+  `elicitation/create` are unknown (resources declare `subscribe: false`).
 - The server is read-only and offline: it reads configuration, the session
   document and the pinned snapshot from disk, and it never writes a file,
   spawns a process or opens a socket. The session snapshot is pinned once
@@ -943,21 +943,111 @@ unitCount, byteCount, documentCount }`. It contains no filesystem path at
 all - not even a snapshot-relative one - and `snapshotId` is the
 content-addressed `sha256:<64 hex>` ID.
 
-### 5.3 Resources
+### 5.3 Resources (M3-003, implemented)
 
-| URI | Content |
+The pinned snapshot is exposed as `nuxt-skills://` resources. Both
+`resources/list` and `resources/read` are derived only from the verified
+manifest and document catalogue of the snapshot pinned at startup; no
+resource reads a host path, writes anything, executes a command or opens a
+socket.
+
+| URI form | Resource | MIME type |
+| --- | --- | --- |
+| `nuxt-skills://skills/{name}` | Skill document with frontmatter: the manifest document `skills/{name}` of kind `skill` | `text/markdown` |
+| `nuxt-skills://references/{path}` | Reference document: the manifest document `references/{path}` of kind `reference` | `text/markdown` |
+| `nuxt-skills://sources/{id}` | Provenance record, citation and locked-unit index of one declared source | `application/json` |
+| `nuxt-skills://snapshots/{id}` | Canonical manifest of the pinned snapshot (read-only); `{id}` must be the session snapshot ID | `application/json` |
+
+`{name}` and `{path}` are the document ID after its `skills/` or
+`references/` prefix, exactly as `list_skills` and `get_doc` return it:
+`nuxt-skills://skills/SKILL.md` is the router skill,
+`nuxt-skills://skills/nuxt-routing/SKILL.md` a domain skill and
+`nuxt-skills://references/nuxt-routing/pages.md` a reference. A URI names a
+whole document: there is no directory resource and no `#<ordinal>` chunk
+form.
+
+#### URI grammar
+
+```text
+uri       = "nuxt-skills://" authority "/" path
+authority = "skills" / "references" / "sources" / "snapshots"
+path      = segment *( "/" segment )
+segment   = 1*( %x21-7E except "/" "%" "?" "#" "\" )
+```
+
+- The scheme and the authority are lowercase and case-sensitive:
+  `Nuxt-Skills://` or `nuxt-skills://Skills` is rejected.
+- No percent-decoding is ever performed: `%` is rejected everywhere, so
+  `%2e%2e`, `%2f`, `%00` or a double-encoded `%252e` can never become a path
+  segment. A `+` is literal, never a space.
+- Query (`?`) and fragment (`#`) components are rejected.
+- Only ASCII is addressable: any code point outside U+0021-U+007E (space,
+  controls, NUL, non-ASCII) is rejected. No Unicode normalization (NFC, NFD,
+  NFKC) is applied, so two spellings can never denote the same resource.
+- Empty, `.` and `..` segments, a leading or trailing separator and a
+  backslash are rejected. Skill and reference paths then go through the core
+  POSIX-relative path rules: at most 512 characters, segments
+  `[A-Za-z0-9][A-Za-z0-9._-]*`, no hidden segment.
+- A source ID is a lowercase slug `[a-z0-9]+(-[a-z0-9]+)*` of at most 64
+  characters; a snapshot ID is `sha256:` plus 64 lowercase hex digits.
+- A URI is at most 1024 UTF-16 code units. Errors echo the URI up to 256 code
+  units (`…` marks a truncation).
+
+#### `resources/list`
+
+Returns `{ resources: [ { uri, name, mimeType, description } ] }`, one entry
+per skill document, reference document, manifest source and the snapshot
+manifest, sorted by `uri` (UTF-16 code unit order) and deduplicated:
+
+| Resource | `name` | `description` |
+| --- | --- | --- |
+| Skill | the document ID (`skills/...`) | `Skill document <frontmatter name>` |
+| Reference | the document ID (`references/...`) | `Reference document <document ID>` |
+| Source | `source:<id>` | `Provenance record and pinned units of source <id>` |
+| Snapshot | `snapshot:<snapshot ID>` | `Read-only manifest of the pinned snapshot` |
+
+The listing depends only on the pinned snapshot, so identical snapshots give
+byte-identical lists. Without a pinned snapshot it is `{"resources": []}`.
+
+#### `resources/read`
+
+Params: `{ uri, _meta? }`. `_meta` is accepted as an object and ignored; any
+other member is rejected with `-32602` and `INVALID_PARAMS` plus `field`.
+
+Result: `{ contents: [ { uri, mimeType, text, _meta } ] }`. Content is always
+text, never a binary `blob`, and `_meta` carries:
+
+| Key | Value |
 | --- | --- |
-| `nuxt-skills://skills/{name}` | Skill document with frontmatter |
-| `nuxt-skills://references/{path}` | Reference document |
-| `nuxt-skills://sources/{id}` | Provenance record |
-| `nuxt-skills://snapshots/{id}` | Snapshot manifest (read-only) |
+| `nuxt-skills/snapshotId` | The pinned snapshot ID |
+| `nuxt-skills/size` | Byte length of `text` (equal to the manifest unit size for skills and references) |
+| `nuxt-skills/sha256` | The manifest unit hash for skills and references; SHA-256 of `text` for the JSON resources |
+| `nuxt-skills/provenance` | `{ kind, id, sourceIds, licence, citations }`: `kind` is `skill`, `reference`, `source` or `snapshot`; `id` is the document, source or snapshot ID; `sourceIds` is sorted and unique; `licence` is the redistributed licence (`null` for the manifest); `citations` has one canonical citation per source ID (empty for the manifest) |
 
-Resource contents include MIME type, size and a provenance header. Paths are
-validated against the snapshot manifest; traversal is rejected.
+A skill or reference is refused when its licence is missing or blocked, when
+the unit changed after verification or when it is a symlink. The source
+resource is the JSON `{ snapshotId, provenance, citation, units }` with the
+canonical eight-field `provenance`, its one-line citation and every manifest
+unit attributed to the source as `{ path, kind, bytes, sha256, text }` sorted
+by path. The snapshot resource is the canonical manifest text (`schema`,
+`sources`, `units`).
 
-In M3-002 no resource exists yet: `resources/list` returns
-`{"resources": []}` and `resources/read` is an unknown method (`-32601`).
-M3-003 implements them.
+Errors:
+
+| Condition | `code` | `message` | `data.code` |
+| --- | --- | --- | --- |
+| Params not an object, unknown member, missing/non-string `uri`, non-object `_meta` | -32602 | Invalid params | `INVALID_PARAMS` with `field` |
+| URI outside the grammar (scheme, authority, traversal, encoding, query/fragment, case, length, non-ASCII) | -32602 | Invalid params | `RESOURCE_URI_INVALID` with `uri` and `detail` |
+| Well-formed URI naming no available resource | -32002 | Resource not found | `RESOURCE_NOT_FOUND` with `uri` |
+| Content over 256 KiB | -32603 | Internal error | `RESOURCE_TOO_LARGE` with `uri`, `limit` and `size` |
+| No pinned snapshot | -32603 | Internal error | `SNAPSHOT_UNAVAILABLE` with `uri` and `cause` |
+| Integrity or provenance failure while reading | -32603 | Internal error | `RESOURCE_READ_FAILED` with `uri` and `cause` |
+| Missing or blocked licence | -32603 | Internal error | `PROVENANCE_LICENCE_MISSING` / `PROVENANCE_LICENCE_BLOCKED` with `uri` and `id` |
+
+`-32002` is the resource-not-found code documented by the MCP revisions this
+server implements (2025-06-18 and 2025-11-25); the same numeric code is also
+used by the `BUSY` guard, and `data.code` disambiguates them. A resource is
+never truncated: one over the limit is an error.
 
 ### 5.4 Limits
 
@@ -969,7 +1059,8 @@ M3-003 implements them.
 | Filter label | 512 characters | `TOOL_ARGUMENT_INVALID` (`skill`/`source`) |
 | Document or chunk ID | 529 characters | `TOOL_ARGUMENT_INVALID` (`id`) |
 | Source ID | 64 characters | `TOOL_ARGUMENT_INVALID` (`sourceId`) |
-| Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` (M3-003) |
+| Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` (`-32603`, M3-003) |
+| Resource URI length | 1024 code units | `RESOURCE_URI_INVALID` (`-32602`, M3-003) |
 | Request bytes / message bytes / line bytes | 1 MiB | `REQUEST_TOO_LARGE` (JSON-RPC `-32600`) |
 | JSON nesting depth | 32 | `REQUEST_TOO_DEEP` (`-32600`) |
 | JSON-RPC id length | 128 code units | `INVALID_ID` (`-32600`) |
@@ -1006,6 +1097,11 @@ trace, a host path or a secret.
 | `tools/call` params not an object, unknown member, missing/invalid name or non-object arguments | -32602 | Invalid params | `TOOL_ARGUMENT_INVALID` with `field` and, once the tool is known, `tool` |
 | Tool arguments invalid (type, unknown field, bounds, malformed ID) | -32602 | Invalid params | `TOOL_ARGUMENT_INVALID` with `tool`, `field` and `detail` |
 | Unknown tool name | -32602 | Invalid params | `TOOL_NOT_FOUND` with `tool` |
+| `resources/read` params not an object, unknown member, missing/non-string `uri` or non-object `_meta` | -32602 | Invalid params | `INVALID_PARAMS` with `field` |
+| Resource URI outside the grammar | -32602 | Invalid params | `RESOURCE_URI_INVALID` with `uri` and `detail` |
+| Resource not found | -32002 | Resource not found | `RESOURCE_NOT_FOUND` with `uri` |
+| Resource over 256 KiB | -32603 | Internal error | `RESOURCE_TOO_LARGE` with `uri`, `limit` and `size` |
+| Resource read failure (no pinned snapshot, integrity, provenance, licence) | -32603 | Internal error | `SNAPSHOT_UNAVAILABLE`, `RESOURCE_READ_FAILED`, `PROVENANCE_LICENCE_MISSING` or `PROVENANCE_LICENCE_BLOCKED` with `uri` and `cause`/`id` |
 | Unknown method | -32601 | Method not found | `METHOD_NOT_FOUND` with `method` |
 | Unsupported protocol revision | -32001 | Unsupported protocol version | `PROTOCOL_VERSION_UNSUPPORTED` |
 | More than 4 concurrent requests | -32002 | Server busy | `BUSY` |

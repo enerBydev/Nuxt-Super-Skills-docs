@@ -275,7 +275,7 @@ built server and speaks newline-delimited JSON-RPC over stdin/stdout, never a
 mock: both supported protocol revisions; an unsupported revision returning
 `-32001` with `data.requested`/`data.supported` and a later valid
 `initialize` succeeding; invalid JSON and invalid UTF-8 (`-32700`);
-non-message JSON and JSON-RPC batches (`-32600`); unknown methods (`resources/read`, `prompts/list`,
+non-message JSON and JSON-RPC batches (`-32600`); unknown methods (`resources/subscribe`, `prompts/list`,
 `sampling/createMessage`, `elicitation/create`; `-32601`); invalid `initialize`,
 `tools/list` and `ping` params (`-32602`); null ids rejected while an absent
 id is a notification; notifications and client responses producing no
@@ -294,6 +294,27 @@ request under EOF still gets its response; and an idle SIGTERM exits 0.
 Round 3 adds: a destroyed stdout with enough requests to surface EPIPE must
 exit 1 within 3 s while stdin stays open, and a cooperative 500 ms handler
 must drain normally under EOF (no abort, no `-32603`).
+
+The MCP resources suite (`packages/mcp/test/resources.test.mjs`) spawns the
+same built server against the real fixture snapshot and exercises
+`resources/list` and `resources/read` over stdio. It asserts: the listing is
+exactly the manifest-derived set (one entry per skill document, reference
+document, declared source and the snapshot manifest), sorted by URI,
+deduplicated, with `uri`/`name`/`mimeType`/`description`, and stable across
+calls; every documented URI form reads back with its MIME type, byte size and
+provenance (`sourceIds`, `licence`, canonical citations), exact unit text for
+skills and references, the eight-field provenance record plus citation and
+sorted locked units for a source, and the canonical manifest for the snapshot;
+strict rejection of traversal, absolute, backslash, NUL, percent-encoded
+(single and double), query/fragment, empty-segment, case-variant, overlong and
+non-ASCII URIs as `RESOURCE_URI_INVALID`; unknown resources as `-32002`
+`RESOURCE_NOT_FOUND` with the URI echoed; an oversized resource refused whole
+at the exact byte boundary (`RESOURCE_TOO_LARGE`, never truncated); a unit
+replaced by a symlink after startup refused without reading the target; byte-
+identical repeats of every request; a full-tree fingerprint with nanosecond
+mtimes, modes and content hashes unchanged after reading every resource; the
+`subscribe: false` capability; strict `resources/read` params; and an unpinned
+project listing nothing while reads report `SNAPSHOT_UNAVAILABLE`.
 
 The MCP tools suite (`packages/mcp/test/tools.test.mjs`) spawns the same
 built server against a real snapshot store and a project whose session pins a
