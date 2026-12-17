@@ -1086,8 +1086,10 @@ compatibility note.
 
 Echoes are separately bounded, never verbatim: a resource URI in an error to
 256 UTF-16 code units (`MAX_ECHOED_URI_LENGTH`), a request-controlled unknown
-member name to 128 (`MAX_ECHOED_NAME_LENGTH`) and a stderr diagnostic line to
-512 without splitting a surrogate pair. Truncation is marked with `…`.
+member name to 128 (`MAX_ECHOED_NAME_LENGTH`) - whether it is a member of
+`params` or of a tool's `arguments` - and a stderr diagnostic line to 512.
+Every truncation happens on a code-point boundary, so no echo ends in half of
+a surrogate pair, and it is marked with `…`.
 
 ### 5.5 JSON-RPC error mapping (M3-001, implemented)
 
