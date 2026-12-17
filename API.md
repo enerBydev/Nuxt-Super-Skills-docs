@@ -762,7 +762,10 @@ the M3-001 server; The server pins the session snapshot once at startup (M3-002)
   before the LF is tolerated and stripped, a final line at EOF may omit the
   LF, and empty or whitespace-only lines are ignored. JSON-RPC batches (a
   top-level array) are not part of MCP and are rejected with one `-32600`
-  response.
+  response. The byte bound is checked before the depth bound, and the depth
+  bound is scanned on the raw line before JSON parsing, so an over-deep line
+  is rejected before anything is allocated and a line that is both over-deep
+  and malformed is `REQUEST_TOO_DEEP`, never a crash.
 - Supported protocol revisions: `2025-06-18` and `2025-11-25`.
   `initialize` echoes the requested revision when it is supported. Any
   other revision returns JSON-RPC error `-32001`
@@ -1076,6 +1079,11 @@ tool limits mirror the core contracts in
 `packages/mcp/src/tools/context.ts`; they may only change with a documented
 compatibility note.
 
+Echoes are separately bounded, never verbatim: a resource URI in an error to
+256 UTF-16 code units (`MAX_ECHOED_URI_LENGTH`), a request-controlled unknown
+member name to 128 (`MAX_ECHOED_NAME_LENGTH`) and a stderr diagnostic line to
+512 without splitting a surrogate pair. Truncation is marked with `…`.
+
 ### 5.5 JSON-RPC error mapping (M3-001, implemented)
 
 Every response has the fixed field order `jsonrpc`, `id`, then `result` or
@@ -1112,9 +1120,10 @@ trace, a host path or a secret.
 `-32001`, `-32002` and `-32003` and leaves the rest free. A request id is
 echoed whenever it is a non-empty string of at most 128 code units or a
 finite number; an error that cannot attribute the message uses `id: null`.
-Notifications never receive a response, not even an error response. A
-response sent by the client is ignored because the server sends no requests
-of its own.
+A request-derived name quoted by an error is bounded (see §5.4), so an error
+never echoes a whole request line back. Notifications never receive a
+response, not even an error response. A response sent by the client is
+ignored because the server sends no requests of its own.
 ## 6. Determinism of API output
 
 - JSON fields in fixed order; no timestamps, hostnames, absolute paths or
