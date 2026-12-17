@@ -217,7 +217,15 @@ Per package:
   warnings, altered snapshot (4) with an invalid index, invalid config (5)),
   plus a full-tree before/after comparison including nanosecond mtimes and
   content hashes that proves it never writes, byte-identical repeats,
-  envelope validity, human/JSON agreement and exit codes 0/4/5.
+  envelope validity, human/JSON agreement and exit codes 0/4/5. Round 2
+  adds six remediation regressions that execute the exact printed commands
+  through a `nuxt-skills` shim: missing and corrupted snapshots with a
+  configuration pin must suggest `init --force` and end in doctor/verify
+  exit 0, the same states without a pin must suggest `snapshot activate`
+  and also end in 0, an invalid configuration must be moved aside before
+  `init` and end in 0, an unpinned environment must name the verified
+  snapshot, and a symlinked session directory must be named a directory in
+  the remediation.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 

@@ -672,12 +672,20 @@ user, PID or uptime. The resolved absolute paths and permission modes are
 part of the report by contract (as with `init --json`), so they are its only
 host-dependent values; two runs in the same environment are byte-identical.
 
-Remediation forms: `nuxt-skills init [--force] --snapshot <id>`,
-`nuxt-skills snapshot activate <id>`,
-`nuxt-skills update --bundle <dir> [--activate]`, `chmod ... <path>`,
-`git submodule update --init docs/<name>` and, for an invalid pinned
-snapshot with no verified alternative,
-`rm -rf <snapshot-dir> && nuxt-skills update --bundle <dir> --activate`.
+Remediation is chosen so the printed command heals the reported state:
+`nuxt-skills init --force --snapshot <id>` rewrites the configuration pin and
+the session when a configuration pin exists (a bare `snapshot activate`
+would leave the configuration on the broken ID and the next run would fail
+with a stale-pin mismatch), while `nuxt-skills snapshot activate <id>` is
+used only when no configuration pin exists. An unparseable configuration is
+moved aside first: `mv <config> <config>.invalid && nuxt-skills init --force
+--snapshot <id>`. Other forms: `nuxt-skills update --bundle <dir>
+[--activate]` (followed by `init --force --snapshot <id>` when a pin
+exists), `chmod ... <path>`, `git submodule update --init docs/<name>` and,
+for an invalid pinned snapshot with no verified alternative,
+`rm -rf <snapshot-dir> && nuxt-skills update --bundle <dir>` plus the pin
+step. When a verified snapshot exists, its ID is printed instead of
+`<snapshot-id>`.
 
 ### 4.10 `adapter`
 
