@@ -88,10 +88,11 @@ contract tests.
 `@nuxt-skills/cli` builds the `nuxt-skills` binary from
 `packages/cli/src/main.ts`. M2-001 built the global surface:
 `--help`, `--version`, argument validation, the JSON envelope and the exit
-code mapping. M2-002 adds `init` (§4.1) and M2-003 adds the snapshot read
-commands `list`, `search` and `get` (§4.2–4.4). The commands in 4.5–4.11 are
-not implemented yet; running one exits 2 with `USAGE_UNKNOWN_COMMAND` until
-the M2 issue that owns it lands.
+code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
+`list`, `search` and `get` (§4.2–4.4), M2-004 `source` and `snapshot`
+(§4.5–4.6) and M2-005 `update` (§4.7). The commands in 4.8–4.11 are not
+implemented yet; running one exits 2 with `USAGE_UNKNOWN_COMMAND` until the
+M2 issue that owns it lands.
 
 Grammar:
 
@@ -101,7 +102,8 @@ Grammar:
 - A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
   repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
 - Command-scoped options are declared by their command: `--force` is only
-  valid for `init` (anywhere in the argument list) and is
+  valid for `init`, `--all` for `snapshot` and `--bundle`/`--activate`
+  for `update` (anywhere in the argument list); each is
   `USAGE_OPTION_NOT_ALLOWED` for any other command or with no command.
 - A value may not start with `-` unless it is exactly `-`. There is no
   `--name=value` form and `--` cannot rescue an option value (`--home -- -x`
@@ -492,16 +494,103 @@ subcommand. `show`, `verify` of one ID and `activate` also set the envelope
 | `verify` | `{ action, verified, failed, snapshots: [{ id, ok, errorCode, unitPath }] }` |
 | `activate` | `{ action, snapshotId, previousSnapshotId, sessionFile }` |
 
-### 4.7 `update`
+### 4.7 `update` (M2-005, implemented)
 
 ```text
-nuxt-skills update [--bundle <path>] [--activate] [--json]
+nuxt-skills update --bundle <path> [--activate] [--json]
 ```
 
-Installs a verified snapshot from a local bundle or the installed package.
-Without `--activate`, the current session keeps its pin. With `--activate`, a
-new session file is written after verification. Rollback is
-`snapshot activate <previous-id>`.
+Installs one snapshot from a local bundle directory. `--bundle` is required
+in this build: installing from the npm package is not available yet, so
+`update` without it is exit 2 (`USAGE_BUNDLE_REQUIRED`). `--activate` pins
+the installed snapshot in the project session; without it the current session
+keeps its pin.
+
+Bundle format: a bundle is exactly one snapshot directory tree, the same
+layout the store publishes:
+
+```text
+<bundle>/
+├── manifest.json          canonical JSON; the snapshot identity
+├── meta.json              optional canonical operational metadata
+├── content/...            skill and reference units
+└── sources/
+    ├── registry.toml
+    ├── registry.lock.json
+    └── content/...        locked source units
+```
+
+The bundle is untrusted and is validated with the same rules as an installed
+snapshot (§10): the manifest is strict, canonical and schema-checked and its
+ID is recomputed; the tree must have exactly the listed entries (no extra or
+missing file or directory, no empty directories); no entry below the bundle
+root may be a symlink or a special file; every path is POSIX-relative and
+confined (no traversal, absolute path, drive letter, backslash, NUL or control
+character); the manifest is at most 8 MiB, each unit at most 16 MiB, with at
+most 4096 units, 128 sources and 8208 walked entries; every unit's byte
+length, SHA-256 and text flag are checked; the registry and lockfile are
+parsed, the locked content and aggregate are verified, the manifest source
+pins must equal the registry+lockfile projection and the `content/` corpus is
+matched unit by unit. The bundle root itself is resolved like any root (a
+symlinked root path is followed); nothing below it is. An optional
+`meta.json` must be canonical JSON with exactly `schemaVersion: 1`,
+a real UTC `createdAt` and `toolVersion` (string or null); it is preserved in
+the installed snapshot.
+
+Installation: the verified manifest is staged under `<store>/.staging` with
+`stageSnapshot` (each unit is re-read from the bundle without following links
+and re-hashed against the manifest), the staged tree is verified again and
+`commitSnapshot` publishes it with an atomic rename. A valid snapshot that is
+already installed is reused (`created: false`); an existing invalid directory
+under the same ID is never overwritten (`SNAPSHOT_EXISTS_INVALID`, exit 4);
+a failure removes the staging tree, so no partial snapshot is ever visible
+under a final ID.
+
+Activation: without `--activate` the session file is not touched, even on
+success. With `--activate`, `activateSession` writes the new pin only after
+verification and commit succeeded; it verifies the installed snapshot again
+and replaces `.nuxt-skills/session.json` atomically (temporary file, fsync,
+rename, directory fsync). The previous pin is reported and is the rollback
+target: `nuxt-skills snapshot activate <previous-id>` (§4.6). Like
+`snapshot activate`, `update --activate` does not rewrite
+`nuxt-skills.toml`: a configuration pin that disagrees with the new session
+makes later reads fail closed with `SESSION_SNAPSHOT_MISMATCH` (exit 4)
+until it is updated (`init --force`) or overridden (`--snapshot`). A global
+`--snapshot` that disagrees with the bundle ID is `USAGE_SNAPSHOT_CONFLICT`
+(exit 2); an equal one is accepted. Neither form changes the configuration.
+
+A running process keeps the snapshot it already loaded: `update` never edits
+an installed snapshot and activation only replaces the session document, so
+an in-flight CLI, MCP or library process keeps reading the old content while
+a new process reads the new pin.
+
+Output:
+
+- Human summary on stdout: `installed <id> (created|already installed)` and
+  either `session unchanged (pass --activate to pin it)` or `activated <id>`
+  with the session path and the previous pin; `--quiet` suppresses it.
+- `--json` emits one schema-version-1 success envelope: `command` is
+  `update`, the envelope `snapshotId` is the installed ID and `data` is
+  exactly `{ action: "update", snapshotId, created, activated,
+  previousSnapshotId, sessionFile }`. `sessionFile` is the absolute
+  POSIX-normalized session path and `previousSnapshotId` the replaced pin
+  (both null without `--activate`; `previousSnapshotId` is also null when
+  there was no previous pin).
+- The output contains no timestamp, host name or bundle path: two runs in the
+  same state are byte-identical.
+
+Exit codes: 0 success; 2 invalid arguments (missing or empty `--bundle`, a
+`--bundle` that is not a directory, a conflicting `--snapshot`, positional
+arguments, misplaced command options); 3 the bundle path does not exist
+(`NOT_FOUND_BUNDLE`); 4 the bundle is not a valid snapshot bundle (missing,
+malformed, non-canonical or mismatched manifest, altered, missing, extra,
+oversized, symlinked or special unit, invalid `meta.json`, unsafe path,
+provenance mismatch) or the store holds an invalid snapshot under the same
+ID; 5 the bundle, store or session resource is unavailable (for example an
+unreadable bundle path or an invalid store); 1 an unexpected write failure.
+A failed update leaves the previous session byte-identical. An activation
+failure after a successful install keeps the snapshot installed (immutable
+and harmless) and the session unchanged; the command can be repeated.
 
 ### 4.8 `verify`
 
