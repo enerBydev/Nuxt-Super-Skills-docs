@@ -180,7 +180,13 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   added by the later M2 issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
-  It has no write tool, no shell tool and no sampling/elicitation.
+  It has no write tool, no shell tool and no sampling/elicitation. M3-001
+  implements the skeleton: newline-delimited JSON-RPC framing with bounded
+  parsing (1 MiB per message, depth 32), protocol-version negotiation for the
+  documented MCP revisions, tools and resources capabilities only, empty
+  `tools/list` and `resources/list` and a clean EOF/signal shutdown
+  (API §5). The CLI reaches it through `nuxt-skills mcp`; the tools,
+  resources and snapshot pinning arrive in M3-002/003.
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 

@@ -237,7 +237,8 @@ Per package:
   same as `verify`), a stale pin whose session target is missing
   (remediation names the verified configuration pin), and an invalid config
   whose custom store is declared in the user config.
-- `mcp`: request validation, tool handlers, resource lookup, limits.
+- `mcp`: framing and strict parsing, version negotiation, capabilities,
+  request validation, tool handlers, resource lookup, limits and shutdown.
 - `adapters`: detection, merge, idempotency, uninstall.
 
 Properties worth testing with generated cases:
@@ -268,6 +269,25 @@ only its snapshot store. The `list`/`get`/`search` tests reuse that
 temporary home and snapshot, run every command through the real binary in
 both output modes and assert exit codes, envelope validity, deterministic
 repeats and that a swapped or corrupt snapshot is refused.
+
+The MCP protocol suite (`packages/mcp/test/protocol.test.mjs`) spawns the
+built server and speaks newline-delimited JSON-RPC over stdin/stdout, never a
+mock: both supported protocol revisions; an unsupported revision returning
+`-32001` with `data.requested`/`data.supported` and a later valid
+`initialize` succeeding; invalid JSON and invalid UTF-8 (`-32700`);
+non-message JSON and JSON-RPC batches (`-32600`); unknown methods including
+`tools/call`, `resources/read`, `prompts/list`, `sampling/createMessage`
+and `elicitation/create` (`-32601`); invalid `initialize`,
+`tools/list` and `ping` params (`-32602`); null ids rejected while an absent
+id is a notification; notifications and client responses producing no
+response; CRLF, blank lines and an unterminated final line; oversized
+(> 1 MiB) and too-deep (> 32) messages rejected and followed by a successful
+`ping` (stream resynchronization); EOF and SIGTERM shutdown with exit 0; and
+stdout purity. Capability assertions require exactly `tools` and
+`resources` and forbid `prompts`, `sampling`, `elicitation`, `logging`
+and `experimental`. Unit cases cover the frozen limits, exact depth
+boundaries, message classification and the busy, timeout and internal-error
+dispatch guards.
 
 The `update` tests build real bundles by copying fixture snapshots produced
 through the public core API and run the binary as a subprocess:

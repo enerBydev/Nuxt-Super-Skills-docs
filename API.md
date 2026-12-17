@@ -6,10 +6,11 @@ source registry and lockfile (section 9), the immutable snapshot store
 and inverted index (section 12), query parsing and BM25 ranking (section 13),
 token-budget packing (section 14) and provenance resolution and citations
 (section 15) are implemented and tested. The CLI global surface (argument
-parsing, help, version, JSON envelope and exit codes, section 4.0) is
-implemented and tested; the CLI commands and the MCP server remain planned
-and this file is their M0 contract proposal. When the remaining M2 and M3
-issues land, those sections are updated with verified behavior.
+parsing, help, version, JSON envelope and exit codes, section 4.0) and its M2
+commands (sections 4.1–4.9) are implemented and tested, as is the MCP server
+skeleton (sections 4.11 and 5). The `adapter` command (section 4.10) and the
+MCP tools and resources (sections 5.2–5.3) remain planned; those sections are
+the contract until their issues land and update them with verified behavior.
 
 ## 1. Conventions
 
@@ -93,8 +94,9 @@ checked-in JSON Schema for the envelope and every command data shape, and
 code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 `list`, `search` and `get` (§4.2–4.4), M2-004 `source` and `snapshot`
 (§4.5–4.6), M2-005 `update` (§4.7) and M2-006 `verify` and `doctor`
-(§4.8–4.9). The commands in 4.10–4.11 are not implemented yet; running one
-exits 2 with `USAGE_UNKNOWN_COMMAND` until the M2 issue that owns it lands.
+(§4.8–4.9). M3-001 implements `mcp` (§4.11). The command in 4.10 is not
+implemented yet; running it exits 2 with `USAGE_UNKNOWN_COMMAND` until the
+M3 issue that owns it lands.
 
 The release artifact of the CLI is `@nuxt-skills/cli` (MIT, with
 `publishConfig.access` set to `public`). Until the M4 release it is installed
@@ -735,27 +737,68 @@ merges skills, instruction blocks and MCP configuration idempotently. An
 unmanaged collision is refused unless `--force` is explicit. Uninstall
 restores the recorded original content.
 
-### 4.11 `mcp`
+### 4.11 `mcp` (M3-001, implemented)
 
 ```text
 nuxt-skills mcp [--read-only]
 ```
 
-Starts the MCP server over stdio. `--read-only` is the only mode in the MVP
-and is the default; the flag exists so future modes cannot silently change
-behavior.
+Starts the MCP server over stdio (§5). `--read-only` is the only mode in the
+MVP and is the default; the flag exists so future modes cannot silently
+change behavior. While the server runs, stdout carries only JSON-RPC
+messages: `--json` is rejected with exit 2 (`USAGE_OPTION_NOT_ALLOWED`) and
+every CLI diagnostic goes to stderr. Positional arguments are rejected with
+exit 2 (`USAGE_UNEXPECTED_ARGUMENT`). A clean session exits 0; a transport
+failure exits 1. Arguments are validated before the first protocol byte is
+read. The other global options are parsed for consistency but do not affect
+the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
 
 ## 5. MCP server
 
-### 5.1 Transport and lifecycle
+### 5.1 Transport, framing and lifecycle (M3-001, implemented)
 
-- stdio, JSON-RPC 2.0, newline-delimited messages as required by MCP.
+- stdio, JSON-RPC 2.0, newline-delimited messages as required by MCP:
+  exactly one UTF-8 JSON message per line terminated by LF. A CR immediately
+  before the LF is tolerated and stripped, a final line at EOF may omit the
+  LF, and empty or whitespace-only lines are ignored. JSON-RPC batches (a
+  top-level array) are not part of MCP and are rejected with one `-32600`
+  response.
+- Supported protocol revisions: `2025-06-18` and `2025-11-25`.
+  `initialize` echoes the requested revision when it is supported. Any
+  other revision returns JSON-RPC error `-32001`
+  (`PROTOCOL_VERSION_UNSUPPORTED`) with `data.requested` and
+  `data.supported`; the server never crashes and a later valid
+  `initialize` still succeeds. `protocolVersion` is the only required
+  `initialize` param; `capabilities` and `clientInfo` are validated as
+  objects when present and otherwise ignored.
 - `initialize` negotiates the protocol version and declares server info
   (`name: nuxt-skills`, version from the package).
-- Capabilities: tools and resources. No prompts, no sampling, no elicitation,
-  no logging capability beyond stderr.
-- The server pins the session snapshot at startup. It never updates it while
-  running.
+- Capabilities: tools and resources only (`tools.listChanged: false`,
+  `resources.subscribe: false`, `resources.listChanged: false`). No
+  prompts, no sampling, no elicitation, no logging capability beyond stderr
+  and no experimental capability is ever declared.
+- `ping` returns `{}`. `tools/list` returns `{"tools": []}` and
+  `resources/list` returns `{"resources": []}` until M3-002/003.
+  `notifications/initialized` is accepted and produces no response. Unknown
+  methods return `-32601`; `tools/call`, `resources/read`, `prompts/list`,
+  `sampling/createMessage` and `elicitation/create` are all unknown in
+  M3-001.
+- The server is read-only and offline: no network connection, no file write.
+  M3-001 does not load a snapshot; the session snapshot pin is added by
+  M3-002 and is never updated while running.
+- Shutdown: EOF on stdin drains accepted requests and exits 0; SIGTERM or
+  SIGINT stops reading, drains for at most the shutdown grace (2 s) and
+  exits 0 (a second signal terminates immediately). A transport failure or
+  an undrained request exits 1.
+- Lifecycle ordering (`initialize` first, `notifications/initialized`
+  before normal operation) is not enforced in M3-001: each valid method is
+  answered independently. M3-004/M3-005 may harden it.
+- Known limitations: `JSON.parse` keeps the last value of a duplicated JSON
+  member and the server never merges untrusted objects, so a duplicate can
+  only select one bounded value; a handler that ignores its abort signal may
+  keep running after `TIMEOUT` until M3-005 hardens cancellation; there is no
+  idle read timeout (the host owns the pipe lifetime), so a client that never
+  sends a newline keeps the process waiting with a bounded buffer.
 
 ### 5.2 Tools
 
@@ -771,6 +814,9 @@ behavior.
 All tools return a structured content block plus a text summary. Errors use
 the MCP error shape with a stable `code` and never include a stack trace.
 
+In M3-001 no tool exists yet: `tools/list` returns `{"tools": []}` and every
+name above is an unknown method (`-32601`). M3-002 implements them.
+
 ### 5.3 Resources
 
 | URI | Content |
@@ -783,6 +829,10 @@ the MCP error shape with a stable `code` and never include a stack trace.
 Resource contents include MIME type, size and a provenance header. Paths are
 validated against the snapshot manifest; traversal is rejected.
 
+In M3-001 no resource exists yet: `resources/list` returns
+`{"resources": []}` and `resources/read` is an unknown method (`-32601`).
+M3-003 implements them.
+
 ### 5.4 Limits
 
 | Limit | Value | Error |
@@ -790,11 +840,52 @@ validated against the snapshot manifest; traversal is rejected.
 | Query length | 512 code points | `QUERY_TOO_LONG` |
 | Results per request | 50 | `LIMIT_EXCEEDED` |
 | Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` |
-| Request bytes | 1 MiB | `REQUEST_TOO_LARGE` |
-| Concurrent requests | 4 | `BUSY` |
-| Request timeout | 5 s | `TIMEOUT` |
+| Request bytes / message bytes / line bytes | 1 MiB | `REQUEST_TOO_LARGE` (JSON-RPC `-32600`) |
+| JSON nesting depth | 32 | `REQUEST_TOO_DEEP` (`-32600`) |
+| JSON-RPC id length | 128 code units | `INVALID_ID` (`-32600`) |
+| Method name length | 128 characters | `INVALID_METHOD` (`-32600`) |
+| Protocol version length | 32 characters | `INVALID_PARAMS` (`-32602`) |
+| Concurrent requests | 4 | `BUSY` (`-32002`) |
+| Request timeout | 5 s | `TIMEOUT` (`-32003`) |
+| Shutdown grace | 2 s | exit 1 if a request does not drain |
+| Diagnostic line | 512 code units | truncated with `…` |
 
-Limits are constants in one module, tested, and may only change with a documented compatibility note.
+Limits are constants in one module (`packages/mcp/src/limits.ts`), tested,
+and may only change with a documented compatibility note. In M3-001 only the
+transport rows are reachable because no tool or resource exists; the query,
+results and resource rows are enforced when M3-002/003 add them.
+
+### 5.5 JSON-RPC error mapping (M3-001, implemented)
+
+Every response has the fixed field order `jsonrpc`, `id`, then `result` or
+`error`; an error object is `code`, `message`, optional `data`, and
+`data.code` is the stable machine code. No response ever carries a stack
+trace, a host path or a secret.
+
+| Condition | `code` | `message` | `data.code` |
+| --- | --- | --- | --- |
+| Not valid JSON or UTF-8 | -32700 | Parse error | absent |
+| Valid JSON, not a JSON-RPC message | -32600 | Invalid Request | `INVALID_REQUEST` |
+| Top-level array (batch) | -32600 | Invalid Request | `BATCH_NOT_SUPPORTED` |
+| Id null, object, boolean or too long | -32600 | Invalid Request | `INVALID_ID` |
+| Method empty, non-ASCII or too long | -32600 | Invalid Request | `INVALID_METHOD` |
+| Message over 1 MiB | -32600 | Invalid Request | `REQUEST_TOO_LARGE` |
+| Nesting over 32 | -32600 | Invalid Request | `REQUEST_TOO_DEEP` |
+| `params` present but not an object/array | -32602 | Invalid params | `INVALID_PARAMS` |
+| `initialize` params invalid | -32602 | Invalid params | `INVALID_PARAMS` (with `field` when identifiable) |
+| Unknown method | -32601 | Method not found | `METHOD_NOT_FOUND` with `method` |
+| Unsupported protocol revision | -32001 | Unsupported protocol version | `PROTOCOL_VERSION_UNSUPPORTED` |
+| More than 4 concurrent requests | -32002 | Server busy | `BUSY` |
+| Request over 5 s | -32003 | Request timeout | `TIMEOUT` |
+| Handler failure | -32603 | Internal error | `INTERNAL_ERROR` |
+
+`-32000..-32099` is the JSON-RPC server-error range; this server assigns
+`-32001`, `-32002` and `-32003` and leaves the rest free. A request id is
+echoed whenever it is a non-empty string of at most 128 code units or a
+finite number; an error that cannot attribute the message uses `id: null`.
+Notifications never receive a response, not even an error response. A
+response sent by the client is ignored because the M3-001 server sends no
+requests of its own.
 
 ## 6. Determinism of API output
 
