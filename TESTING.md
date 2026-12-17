@@ -292,6 +292,9 @@ hanging, slow, delayed or fast handler and require: SIGTERM or EOF with a
 hanging or 3 s handler exits 1 at the 2 s deadline with no protocol output; a
 request that settles within the grace exits 0 with its response; a fast
 request under EOF still gets its response; and an idle SIGTERM exits 0.
+Round 3 adds: a destroyed stdout with enough requests to surface EPIPE must
+exit 1 within 3 s while stdin stays open, and a cooperative 500 ms handler
+must drain normally under EOF (no abort, no `-32603`).
 
 The `update` tests build real bundles by copying fixture snapshots produced
 through the public core API and run the binary as a subprocess:
