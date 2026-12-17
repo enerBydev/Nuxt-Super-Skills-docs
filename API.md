@@ -79,7 +79,9 @@ Error:
 
 `data` and `error` are mutually exclusive. `schemaVersion` changes only on a
 breaking shape change. Field order is fixed by the serializer and covered by
-contract tests.
+contract tests: `packages/cli/contracts/v1/envelope.schema.json` is the
+checked-in JSON Schema for the envelope and every command data shape, and
+§7 documents how it changes.
 
 ## 4. CLI commands
 
@@ -142,7 +144,8 @@ Rendering:
   unusable. `EPIPE` is not a signal-based exit and never uses a code outside
   section 2.
 
-Envelope schema version 1 is defined in section 3. `data` and `error` are
+Envelope schema version 1 is defined in section 3 and frozen per command in
+`packages/cli/contracts/v1/envelope.schema.json`. `data` and `error` are
 mutually exclusive; success envelopes carry `data` (and an optional
 `snapshotId` matching `sha256:<64 lowercase hex>`), error envelopes carry
 `error.code`, `error.message` and `error.exitCode`. The CLI owns the
@@ -810,8 +813,23 @@ Limits are constants in one module, tested, and may only change with a documente
 ## 7. Versioning
 
 - CLI output schema, MCP tool schemas and resource URIs follow SemVer.
-- Adding an optional field is minor; removing or renaming is major with a
-  migration note.
+- The CLI contract has its own `apiVersion` in
+  `packages/cli/contracts/v1/inventory.json`, independent from the package
+  version and from the envelope `schemaVersion`. Adding an optional field, a
+  command or an error code inside an existing class is minor; removing or
+  renaming a field, changing a type or the field order, making an optional
+  field required, or changing an exit code or an existing error code is major
+  with a migration note. A breaking envelope change also bumps
+  `schemaVersion`.
+- The documented change process is `packages/cli/CONTRACT-CHANGELOG.md`:
+  implementation and schema/error table change together, `apiVersion` is
+  bumped, a changelog entry is added and the inventory hash is regenerated
+  through the reviewed `UPDATE_CLI_CONTRACT` protocol
+  (`ACCEPT_CLI_CONTRACT=1` alone is a usage error). The contract test fails
+  until the regenerated inventory is checked in. Because the hash is
+  recomputed from the edited documents, a loosened schema is not detected
+  mechanically after the update is accepted: the reviewed diff and the pull
+  request are the control, and a minor version may only add.
 - Snapshot schema versions are independent from package versions and are
   recorded in every manifest.
 

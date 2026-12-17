@@ -12,8 +12,8 @@ fails if a file is missing here or an entry does not exist.
 | `REQUIREMENTS.md` | Functional and non-functional requirements with verification and phase | Audit: unique `REQ-*` IDs and resolvable references |
 | `PROVENANCE.md` | Source records, hashing, licence policy and untrusted-content model | Reviewed against ADR-0010; audit link check |
 | `HARNESSES.md` | Skills/AGENTS.md/adapter strategy and host capability matrix | Reviewed against ADR-0011; matrix evidence rule checked in evaluation |
-| `API.md` | Implemented core contracts (content, registry, snapshot, config, session, tokenizer, index, query/ranking, packing and provenance) and implemented CLI contracts (skeleton, init, read commands, source, snapshot, update, verify, doctor) plus planned MCP and adapter contracts, schemas, limits and exit codes | Core and CLI tests in the main repository; contract tests when M3 lands; audit link check |
-| `TESTING.md` | Test pyramid, determinism, security, host and fixture methodology | Reviewed against the internal quality gates; audit link check |
+| `API.md` | Implemented core contracts (content, registry, snapshot, config, session, tokenizer, index, query/ranking, packing and provenance) and implemented CLI contracts (skeleton, init, read commands, source, snapshot, update, verify, doctor; frozen schema and change process in §3, §4.0 and §7) plus planned MCP and adapter contracts, schemas, limits and exit codes | Core and CLI tests in the main repository, including the frozen CLI contract suite; contract tests when M3 lands; audit link check |
+| `TESTING.md` | Test pyramid, determinism, security, host and fixture methodology, and the frozen CLI contract suite with its change process | Reviewed against the internal quality gates; audit link check |
 | `OBSERVABILITY.md` | Signals, schemas, metric and span catalogs, privacy rules | Schema tests when M4 lands; audit link check now |
 | `RELEASE.md` | Branch topology, staging, promotion, artifacts and rollback | Reviewed against ADR-0007; release checklist exercised in M4 |
 | `FILE-MANIFEST.md` | This inventory | Documentation audit: every file listed exactly once |

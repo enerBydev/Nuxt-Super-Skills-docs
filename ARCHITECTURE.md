@@ -173,8 +173,11 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   optionally activate it; API.md §4.7) and M2-006 adds `verify` (the pinned
   snapshot or every installed one, with a bounded failure report) and
   `doctor` (read-only environment diagnosis with exact remediation
-  commands; API.md §4.8–4.9). Remaining commands are added by the later M2
-  issues.
+  commands; API.md §4.8–4.9). M2-007 freezes the output contract: a JSON
+  Schema for the envelope and every command data shape, the executed
+  error-class table and a reviewed inventory hash (API.md §3 and §7, change
+  process in `packages/cli/CONTRACT-CHANGELOG.md`). Remaining commands are
+  added by the later M2 issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation.
