@@ -189,8 +189,11 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   six read-only tools `search_docs`, `get_doc`, `list_skills`,
   `list_sources`, `get_source` and `snapshot_info`; every content response
   carries source IDs, licence and canonical citations, and no tool writes,
-  executes or connects. Resources arrive in M3-003. The CLI reaches it
-  through `nuxt-skills mcp`.
+  executes or connects. M3-003 serves the pinned snapshot as
+  `nuxt-skills://` resources (`resources/list` and `resources/read`): skill
+  and reference documents, source provenance records and the snapshot
+  manifest, each with MIME type, size and provenance, strictly parsed and
+  confined to the manifest. The CLI reaches it through `nuxt-skills mcp`.
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 
