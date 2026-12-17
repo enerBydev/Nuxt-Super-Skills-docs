@@ -786,10 +786,14 @@ the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
 - The server is read-only and offline: no network connection, no file write.
   M3-001 does not load a snapshot; the session snapshot pin is added by
   M3-002 and is never updated while running.
-- Shutdown: EOF on stdin drains accepted requests and exits 0; SIGTERM or
-  SIGINT stops reading, drains for at most the shutdown grace (2 s) and
-  exits 0 (a second signal terminates immediately). A transport failure or
-  an undrained request exits 1.
+- Shutdown is deadline-driven: EOF drains accepted requests; SIGTERM or
+  SIGINT stops reading and aborts the request in flight. Either starts one
+  grace deadline (2 s). Work that settles before the deadline is written
+  normally and the process exits 0; when the deadline wins, no further
+  protocol output is produced and it exits 1. A second signal terminates
+  immediately and a transport failure exits 1. A handler that ignores the
+  abort and keeps its own referenced timers can delay the actual process
+  exit even though the server has stopped; M3-005 owns that hardening.
 - Lifecycle ordering (`initialize` first, `notifications/initialized`
   before normal operation) is not enforced in M3-001: each valid method is
   answered independently. M3-004/M3-005 may harden it.
