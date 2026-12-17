@@ -826,7 +826,10 @@ Limits are constants in one module, tested, and may only change with a documente
   bumped, a changelog entry is added and the inventory hash is regenerated
   through the reviewed `UPDATE_CLI_CONTRACT` protocol
   (`ACCEPT_CLI_CONTRACT=1` alone is a usage error). The contract test fails
-  until the regenerated inventory is checked in.
+  until the regenerated inventory is checked in. Because the hash is
+  recomputed from the edited documents, a loosened schema is not detected
+  mechanically after the update is accepted: the reviewed diff and the pull
+  request are the control, and a minor version may only add.
 - Snapshot schema versions are independent from package versions and are
   recorded in every manifest.
 

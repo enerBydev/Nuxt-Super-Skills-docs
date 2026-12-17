@@ -327,7 +327,12 @@ through the public core API and run the binary as a subprocess:
   `UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli` to write a review diff
   under `reports/contract-review/` and fail, then rerun with
   `ACCEPT_CLI_CONTRACT=1` after reviewing. `ACCEPT_CLI_CONTRACT=1` alone is a
-  usage error. The M2-001 structural validator `validateEnvelope` in
+  usage error. The hash is recomputed from the edited documents, so after an
+  accepted update it cannot detect a deliberately loosened schema (for example
+  dropping `additionalProperties: false`): the reviewed
+  `cli-contract-v1.diff` and the schema diff in the pull request are the only
+  control, and the versioning rules allow a minor change to add only. The
+  M2-001 structural validator `validateEnvelope` in
   `packages/cli/src/output.ts` remains the in-process schema guard.
 - MCP: `initialize`, `tools/list`, each `tools/call`, `resources/list` and
   `resources/read` validate against the protocol schema and the project's
