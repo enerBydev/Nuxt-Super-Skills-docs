@@ -169,7 +169,12 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   and `snapshot` (list, show, verify and activate; API.md §4.5–4.6):
   activation fully verifies the target before atomically replacing the
   session file, never writes to a snapshot and never rewrites the project
-  configuration. Remaining commands are added by the later M2 issues.
+  configuration. M2-005 adds `update` (install a verified local bundle,
+  optionally activate it; API.md §4.7) and M2-006 adds `verify` (the pinned
+  snapshot or every installed one, with a bounded failure report) and
+  `doctor` (read-only environment diagnosis with exact remediation
+  commands; API.md §4.8–4.9). Remaining commands are added by the later M2
+  issues.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation.

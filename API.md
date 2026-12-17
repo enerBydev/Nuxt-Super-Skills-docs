@@ -90,9 +90,9 @@ contract tests.
 `--help`, `--version`, argument validation, the JSON envelope and the exit
 code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 `list`, `search` and `get` (§4.2–4.4), M2-004 `source` and `snapshot`
-(§4.5–4.6) and M2-005 `update` (§4.7). The commands in 4.8–4.11 are not
-implemented yet; running one exits 2 with `USAGE_UNKNOWN_COMMAND` until the
-M2 issue that owns it lands.
+(§4.5–4.6), M2-005 `update` (§4.7) and M2-006 `verify` and `doctor`
+(§4.8–4.9). The commands in 4.10–4.11 are not implemented yet; running one
+exits 2 with `USAGE_UNKNOWN_COMMAND` until the M2 issue that owns it lands.
 
 Grammar:
 
@@ -102,9 +102,10 @@ Grammar:
 - A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
   repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
 - Command-scoped options are declared by their command: `--force` is only
-  valid for `init`, `--all` for `snapshot` and `--bundle`/`--activate`
-  for `update` (anywhere in the argument list); each is
-  `USAGE_OPTION_NOT_ALLOWED` for any other command or with no command.
+  valid for `init`, `--all` for `snapshot` and `verify` and
+  `--bundle`/`--activate` for `update` (anywhere in the argument list);
+  each is `USAGE_OPTION_NOT_ALLOWED` for any other command or with no
+  command.
 - A value may not start with `-` unless it is exactly `-`. There is no
   `--name=value` form and `--` cannot rescue an option value (`--home -- -x`
   is a missing value), so pass a path that does not start with a dash (for
@@ -155,7 +156,8 @@ preserved exactly. Field order is fixed:
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
 never contains a timestamp, an absolute path or a host value, except for the
-resolved paths `init --json` reports by contract (§4.1). `command` is
+resolved paths `init --json` (§4.1) and `doctor --json` (§4.9) report by
+contract. `command` is
 the routed command sanitized for terminal display (C0/C1 controls, line
 separators and bidi overrides replaced by `?`, length bounded) or
 `nuxt-skills` when none was reached; the human error line uses the same
@@ -169,7 +171,8 @@ returned. At M2-001 the binary can only return 0 (help/version) and 2
 them, and the total mapping is unit-tested now.
 
 Limitations: `--home`, `--config`, `--snapshot` and `--quiet` are
-consumed by `init` and by the read commands `list`, `get` and `search`;
+consumed by `init`, by the read commands `list`, `get` and `search`,
+and by `verify` and `doctor` (for `verify --all` the pin is ignored);
 `--no-color` has no observable effect beyond acceptance because no command
 emits color; there is no shell completion and no interactive mode. npm links a workspace bin only when its target exists at
 install time, so after a fresh `npm ci` the guaranteed invocation is
@@ -592,24 +595,89 @@ A failed update leaves the previous session byte-identical. An activation
 failure after a successful install keeps the snapshot installed (immutable
 and harmless) and the session unchanged; the command can be repeated.
 
-### 4.8 `verify`
+### 4.8 `verify` (M2-006, implemented)
 
 ```text
 nuxt-skills verify [--all] [--json]
 ```
 
-Verifies the pinned snapshot, or every installed snapshot with `--all`.
-Exit 4 on the first integrity failure, with all failing paths listed.
+- Without `--all`, exactly the snapshot pinned by the project session is
+  fully verified (identity, exact entry set, every unit hash and byte length,
+  registry, lockfile and corpus provenance), sharing `openPinnedSnapshot`
+  with the read commands. A missing session, store or snapshot is exit 5; a
+  corrupt session or snapshot is exit 4; a global `--snapshot` that
+  disagrees with the pin is refused with exit 4, never silently switched.
+- `--all` verifies every installed snapshot in snapshot-ID order and does
+  not read the session (a global `--snapshot` is ignored). An empty or
+  absent store is exit 5 (`VERIFY_NO_SNAPSHOTS`); an unreadable or
+  structurally invalid store is exit 5 (`SNAPSHOT_STORE_INVALID`) and a
+  store entry that is a symlink or otherwise unsafe is exit 4. This differs
+  from `snapshot verify --all` (§4.6), which reports an empty store as a
+  successful no-op.
+- An altered snapshot is exit 4 with a bounded aggregate message naming each
+  failing snapshot, its stable core error code and the offending unit path.
+  At most `MAX_VERIFY_FAILURES_REPORTED` (2) failures are listed in full and
+  the rest are summarized as `+N more`; the envelope bound of §4.0 still
+  applies.
+- Exit 2 for positional arguments or a command-scoped option used with
+  another command. The command is offline: it only reads local files.
 
-### 4.9 `doctor`
+Output: human mode prints one `<id>  OK` line per verified snapshot.
+`--json` emits one success envelope with `command: "verify"` and
+`data = { action: "verify", verified, failed: 0, snapshots: [{ id, ok, errorCode, unitPath }] }`;
+the envelope `snapshotId` is present only when exactly one snapshot was
+verified. A failure emits the error envelope instead (an error envelope has
+no `data`), so the per-snapshot results travel in its bounded message.
+
+### 4.9 `doctor` (M2-006, implemented)
 
 ```text
 nuxt-skills doctor [--json]
 ```
 
-Reports Node version, config paths, snapshot store, pinned snapshot,
-submodule presence (public/private), index availability and writable paths.
-It never repairs automatically; it prints the exact command to run.
+Read-only diagnosis of the environment. It never writes, repairs or mutates
+anything: every probe is a stat, access check or bounded read, and the tests
+compare a full tree (paths, bytes, modes and nanosecond mtimes) before and
+after. Each problem carries the exact remediation command, which is printed
+and never executed.
+
+`data` of the report:
+
+| Field | Shape |
+| --- | --- |
+| `action` | `"doctor"` |
+| `healthy` | No error-severity problem |
+| `node` | `{ version, major, supported, required: ">=22" }` |
+| `config` | `{ resolved, home, projectRoot, userConfigFile, projectConfigFile, configFile, sessionFile, snapshotStore, configuredSnapshot, origins, errorCode }` |
+| `store` | `{ path, exists, readable, valid, snapshotCount, errorCode }` |
+| `session` | `{ path, exists, valid, snapshotId, errorCode }`; `snapshotId` is read best-effort even from an invalid document |
+| `snapshot` | `{ pinned, source: "session"\|"config"\|"none", installed, verified, errorCode, unitPath }` |
+| `index` | `{ persisted: false, available, state: "ready"\|"invalid"\|"unavailable", reason }`; this build derives the index in memory and persists nothing |
+| `docs` | `[{ name: "public"\|"internal", path, state: "present"\|"absent"\|"invalid" }]` |
+| `paths` | `[{ role: "config"\|"session"\|"store"\|"sessionDirectory", path, kind, mode, readable, writable, executable }]` in that order |
+| `problems` | `[{ id, severity: "error"\|"warning", message, remediation }]` in fixed probe order |
+
+Exit codes: 0 healthy (warnings allowed); 4 integrity inconsistency (stale
+config/session pin, corrupt session, altered snapshot, unsafe store entry
+such as a symlink); 5 missing or unusable environment (no configuration pin,
+missing session, missing store or snapshot, unreadable or structurally
+invalid store, unreadable config/session/store/session directory, unsupported
+Node). When both classes occur, 4 wins over 5.
+Unlike every other command, `doctor` exits 4 or 5 while still emitting a
+success envelope (`ok: true`): the report is the product and the exit code
+carries the diagnosis. `--quiet` suppresses the human report only.
+
+Determinism: fixed field and probe order; no timestamp, hostname, platform,
+user, PID or uptime. The resolved absolute paths and permission modes are
+part of the report by contract (as with `init --json`), so they are its only
+host-dependent values; two runs in the same environment are byte-identical.
+
+Remediation forms: `nuxt-skills init [--force] --snapshot <id>`,
+`nuxt-skills snapshot activate <id>`,
+`nuxt-skills update --bundle <dir> [--activate]`, `chmod ... <path>`,
+`git submodule update --init docs/<name>` and, for an invalid pinned
+snapshot with no verified alternative,
+`rm -rf <snapshot-dir> && nuxt-skills update --bundle <dir> --activate`.
 
 ### 4.10 `adapter`
 

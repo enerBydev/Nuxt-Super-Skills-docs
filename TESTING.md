@@ -206,7 +206,18 @@ Per package:
   corrupt (4) target, creates the session when none exists, never touches
   the configuration or the snapshot, leaves an in-memory loaded session
   unchanged and documents the stale-config-pin interaction (later reads are
-  refused with 4).
+  refused with 4). M2-006 adds real subprocess tests of `verify` and
+  `doctor`: `verify` of the pin and of `--all` (with and without a
+  session), altered snapshots with the offending unit path in the single and
+  the bounded aggregate message, missing session/store/snapshot, an empty
+  store and an invalid store (5) and misplaced options (2); `doctor` on a
+  healthy environment and every broken shape (missing config, missing
+  session, stale pin (4), missing snapshot (5), unreadable session/store
+  permissions with the exact chmod remediation, absent docs submodules as
+  warnings, altered snapshot (4) with an invalid index, invalid config (5)),
+  plus a full-tree before/after comparison including nanosecond mtimes and
+  content hashes that proves it never writes, byte-identical repeats,
+  envelope validity, human/JSON agreement and exit codes 0/4/5.
 - `mcp`: request validation, tool handlers, resource lookup, limits.
 - `adapters`: detection, merge, idempotency, uninstall.
 
