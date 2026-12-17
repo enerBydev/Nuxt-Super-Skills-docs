@@ -193,7 +193,11 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   `nuxt-skills://` resources (`resources/list` and `resources/read`): skill
   and reference documents, source provenance records and the snapshot
   manifest, each with MIME type, size and provenance, strictly parsed and
-  confined to the manifest. The CLI reaches it through `nuxt-skills mcp`.
+  confined to the manifest. M3-004 fixes the isolation model: one server
+  instance pins one snapshot, clients on that instance share it, and
+  separate instances or processes are isolated; the stdio loop dispatches
+  one message at a time and responses correlate by JSON-RPC id. The CLI
+  reaches it through `nuxt-skills mcp`.
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 
@@ -373,6 +377,33 @@ time zones and file creation orders, and the raw output bytes, snapshot ID and
 index ID must be identical. Golden fixtures are reviewed artifacts updated only
 through the explicit `UPDATE_GOLDEN` → `ACCEPT_GOLDEN` protocol described in
 [TESTING.md](TESTING.md) §8.
+
+### 8.1 State and isolation of the MCP server (M3-004)
+
+Every mutable server value belongs to one `createMcpServer` instance: the
+in-flight counter, the abort controllers of accepted requests, the idle
+waiters, the handler map and the pinned snapshot context. No module-level
+binding is reassigned, and every value shared between instances (the tool
+listing, the limits, the resource MIME map and the frozen error-code tables)
+is frozen; `packages/mcp/test/determinism.test.mjs` audits both properties
+statically and proves them behaviorally.
+
+The isolation unit is the server instance, not a client connection. A
+server pins exactly one snapshot when it is created and never switches it, so
+two clients sending interleaved requests to the same server share that
+snapshot; different snapshots require two server instances (in one process
+through the programmatic API) or two server processes. Each instance returns
+only its own snapshot ID and content, and a snapshot resource of another
+snapshot is `RESOURCE_NOT_FOUND`.
+
+The stdio runner dispatches one frame at a time: responses are written in
+request order, and the four-request concurrency bound applies to embedders
+that call `handleValue` concurrently. JSON-RPC correlation is always by
+`id`, never by arrival position - a handler that finishes out of order still
+produces its own id - and a fifth concurrent request is rejected with `BUSY`
+for its own id. The search index is built per call, so no request can observe
+another request's index, and the source registry is loaded lazily per server
+instance.
 
 ## 9. Profiles
 
