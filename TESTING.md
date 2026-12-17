@@ -295,6 +295,30 @@ through the public core API and run the binary as a subprocess:
 - `--json` envelopes validate and repeated runs in the same state are
   byte-identical.
 
+Packaging smoke test (M2-008, implemented): `packages/cli/test/packaging.test.mjs`
+runs a real `npm pack` of `@nuxt-skills/cli` and `@nuxt-skills/core`, asserts
+the CLI tarball's exact file list (compiled `dist/` JavaScript and
+declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
+test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
+It checks the packed metadata (publishable, bin, exports, types, engines, files
+and the single workspace dependency), then installs both tarballs into a
+temporary prefix with `npm install --prefix` and runs `--help`, `--version`,
+`init` (against a fixture snapshot) and `list` through the installed
+`nuxt-skills` bin, never the workspace binary; envelopes are validated with
+the installed package's own `validateEnvelope`.
+
+Platform matrix for this test:
+
+| Platform | Evidence |
+| --- | --- |
+| Linux | Executed: the full packaging test, including the installed bin and a home directory whose name contains a literal backslash. |
+| Windows | Reasoned, not executed: `toPosixPath` is unit-tested with `path.win32` inputs (drive letters, UNC, mixed separators) and a static scan proves no CLI serialization site uses `path.sep` or a native separator literal. The install and bin shim code paths are written for Windows (`.cmd` + shell) but have not run there. |
+| macOS | Reasoned, not executed: POSIX paths and the same Linux-executed code paths; no macOS runner is available in this repository. |
+
+The executed evidence is Linux-only (Node 22 and 24). REQ-NF-005's serialized
+path normalization is covered on Linux and by the Windows-branch unit checks;
+full three-OS runtime execution remains unclaimed until a CI matrix exists.
+
 ## 6. Contract tests
 
 - CLI (M2-007, implemented): `packages/cli/test/contract.test.mjs` is the
@@ -490,7 +514,8 @@ npm run build                         # build @nuxt-skills/core
 npm test                              # build, then documentation and core tests
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
-npm test -w @nuxt-skills/cli           # CLI skeleton, commands and frozen contract suite
+npm test -w @nuxt-skills/cli           # CLI skeleton, commands, frozen contract and packaging suite
+mkdir -p dist-pack && npm pack -w @nuxt-skills/cli --pack-destination dist-pack   # inspect the published artifact
 UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # contract change: write a review diff and fail
 UPDATE_CLI_CONTRACT=1 ACCEPT_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # only after reviewing the diff
 node packages/cli/dist/main.js --help  # the built binary itself

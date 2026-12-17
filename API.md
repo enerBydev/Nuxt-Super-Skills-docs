@@ -96,6 +96,19 @@ code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 (§4.8–4.9). The commands in 4.10–4.11 are not implemented yet; running one
 exits 2 with `USAGE_UNKNOWN_COMMAND` until the M2 issue that owns it lands.
 
+The release artifact of the CLI is `@nuxt-skills/cli` (MIT, with
+`publishConfig.access` set to `public`). Until the M4 release it is installed
+from tarballs built in the repository. It ships the compiled `dist/`
+JavaScript and declarations (no source maps), `README.md`, `LICENSE` and
+`package.json`. The `contracts/v1/` documents are
+consumed by the test suite, not by the runtime, so they are not shipped.
+The `nuxt-skills` bin is `./dist/main.js` with the `#!/usr/bin/env node`
+shebang; the exports map declares `.` (types and import) and
+`./package.json`; `engines.node` is `>=22`; and the only runtime dependency
+is the matching `@nuxt-skills/core` version (no external production
+dependency). `packages/cli/test/packaging.test.mjs` enforces the tarball
+contract and installs it into a temporary prefix.
+
 Grammar:
 
 - Long options only, one per token; a value is the next token
@@ -792,6 +805,13 @@ Limits are constants in one module, tested, and may only change with a documente
   ascending, chunk ordinal ascending.
 - Snippets are computed from the snapshot text by fixed character windows,
   not by locale-aware word segmentation.
+- Serialized paths are POSIX on every platform: every path in JSON data goes
+  through `toPosixPath`, which replaces backslashes with `/`. Executed
+  evidence is Linux-only, including a home directory whose name contains a
+  literal backslash; the Windows branch is covered by unit cases built with
+  `path.win32` and by a static check that no CLI serialization site uses
+  `path.sep` or a native separator literal. macOS and Windows runtime
+  execution is reasoned, not claimed.
 - `search` and `get` results include `snapshotId` and `rankingVersion`;
   identical inputs must produce identical output.
 - The determinism suite (`packages/core/test/determinism.test.mjs`) runs the
