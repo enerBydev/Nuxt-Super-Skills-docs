@@ -751,7 +751,7 @@ every CLI diagnostic goes to stderr. Positional arguments are rejected with
 exit 2 (`USAGE_UNEXPECTED_ARGUMENT`). A clean session exits 0; a transport
 failure exits 1. Arguments are validated before the first protocol byte is
 read. The other global options are parsed for consistency but do not affect
-the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
+the M3-001 server; The server pins the session snapshot once at startup (M3-002); `--snapshot` is an override that must agree with the session pin, and `loadSession` refuses a mismatch (`SESSION_SNAPSHOT_MISMATCH`) instead of silently switching.
 
 ## 5. MCP server
 
@@ -777,15 +777,22 @@ the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
   `resources.subscribe: false`, `resources.listChanged: false`). No
   prompts, no sampling, no elicitation, no logging capability beyond stderr
   and no experimental capability is ever declared.
-- `ping` returns `{}`. `tools/list` returns `{"tools": []}` and
-  `resources/list` returns `{"resources": []}` until M3-002/003.
-  `notifications/initialized` is accepted and produces no response. Unknown
-  methods return `-32601`; `tools/call`, `resources/read`, `prompts/list`,
-  `sampling/createMessage` and `elicitation/create` are all unknown in
-  M3-001.
-- The server is read-only and offline: no network connection, no file write.
-  M3-001 does not load a snapshot; the session snapshot pin is added by
-  M3-002 and is never updated while running.
+- `ping` returns `{}`. `tools/list` returns the six tools of §5.2 and
+  `tools/call` dispatches them; `resources/list` returns
+  `{"resources": []}` until M3-003. `notifications/initialized` is
+  accepted and produces no response. Unknown methods return `-32601`;
+  `resources/read`, `prompts/list`, `sampling/createMessage` and
+  `elicitation/create` are still unknown.
+- The server is read-only and offline: it reads configuration, the session
+  document and the pinned snapshot from disk, and it never writes a file,
+  spawns a process or opens a socket. The session snapshot is pinned once
+  when the server starts (M3-002) and is never updated while running.
+- If no snapshot can be pinned (no session, missing or corrupt snapshot,
+  mismatched `--snapshot` override), the server still speaks the protocol:
+  every tool call returns the stable `SNAPSHOT_UNAVAILABLE` tool error with
+  `details.cause` naming the core code (`SESSION_NOT_FOUND`,
+  `SNAPSHOT_NOT_FOUND`, `SESSION_SNAPSHOT_MISMATCH`, ...). Activating
+  another snapshot does not change a running server; restart it.
 - Shutdown is deadline-driven: EOF drains accepted requests; SIGTERM or
   SIGINT stops reading and aborts the request in flight. Either starts one
   grace deadline (2 s). Work that settles before the deadline is written
@@ -795,8 +802,8 @@ the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
   abort and keeps its own referenced timers can delay the actual process
   exit even though the server has stopped; M3-005 owns that hardening.
 - Lifecycle ordering (`initialize` first, `notifications/initialized`
-  before normal operation) is not enforced in M3-001: each valid method is
-  answered independently. M3-004/M3-005 may harden it.
+  before normal operation) is not enforced: each valid method is answered
+  independently. M3-004/M3-005 may harden it.
 - Known limitations: `JSON.parse` keeps the last value of a duplicated JSON
   member and the server never merges untrusted objects, so a duplicate can
   only select one bounded value; a handler that ignores its abort signal may
@@ -804,22 +811,137 @@ the M3-001 server; `--snapshot` will pin content once M3-002 loads it.
   idle read timeout (the host owns the pipe lifetime), so a client that never
   sends a newline keeps the process waiting with a bounded buffer.
 
-### 5.2 Tools
+### 5.2 Tools (M3-002, implemented)
 
-| Tool | Input | Output | Read-only |
-| --- | --- | --- | --- |
-| `search_docs` | `query` (string, required), `limit` (1–50), `maxTokens` (64–32000), `skill`, `source` | Ranked hits with provenance | Yes |
-| `get_doc` | `id` (string, required), `maxTokens` | Document or chunk text with provenance | Yes |
-| `list_skills` | none | Skill names, descriptions and document IDs | Yes |
-| `list_sources` | none | Source IDs, titles, versions and licences | Yes |
-| `get_source` | `sourceId` (string, required) | Full provenance record and derived units | Yes |
-| `snapshot_info` | none | Snapshot ID, schema version, source count, unit count | Yes |
+The server registers exactly six read-only tools, in this order:
+`search_docs`, `get_doc`, `list_skills`, `list_sources`, `get_source` and
+`snapshot_info`. `tools/list` returns each one with `name`, `title`,
+`description`, `inputSchema` (JSON Schema 2020-12 subset: `type: object`,
+typed properties, `required` and `additionalProperties: false`) and
+`annotations` (`readOnlyHint: true`, `destructiveHint: false`,
+`idempotentHint: true`, `openWorldHint: false`).
 
-All tools return a structured content block plus a text summary. Errors use
-the MCP error shape with a stable `code` and never include a stack trace.
+A call is `tools/call` with `params: { name, arguments?, _meta? }`. `_meta`
+is accepted as an object and ignored; any other member is rejected with
+`-32602` and `TOOL_ARGUMENT_INVALID`. `arguments` is an object (absent means
+`{}`) validated strictly: unknown fields, wrong types and out-of-bound values
+are `-32602` with `data.code` `TOOL_ARGUMENT_INVALID`, `data.tool`,
+`data.field` and `data.detail`. An unknown tool name is `-32602` with
+`data.code` `TOOL_NOT_FOUND` and `data.tool`.
 
-In M3-001 no tool exists yet: `tools/list` returns `{"tools": []}` and every
-name above is an unknown method (`-32601`). M3-002 implements them.
+A successful call returns `{ content: [{ type: "text", text }],
+structuredContent }`. `structuredContent` is the contract; the text is a
+human summary and hosts must not parse it. A failed tool execution returns
+`isError: true` with the same shape and
+`structuredContent.error = { code, message, ...details }`. The stable tool
+error codes are:
+
+| Code | Meaning |
+| --- | --- |
+| `SNAPSHOT_UNAVAILABLE` | No verified snapshot could be pinned at startup; `details.cause` names the core code |
+| `NOT_FOUND_DOCUMENT` | `get_doc`: the document ID is well formed but not in the snapshot; `details.id` |
+| `NOT_FOUND_CHUNK` | `get_doc`: the chunk ID is well formed but not in the snapshot; `details.id` |
+| `NOT_FOUND_SOURCE` | `get_source`: the source ID is well formed but not declared; `details.id` |
+| `DOCUMENT_TOO_LARGE` | `get_doc`: the document does not fit `maxTokens`; never truncated; `details.id`, `details.contentTokens`, `details.maxTokens` |
+| `PROVENANCE_LICENCE_MISSING` | The document has no redistributed licence; `details.id` |
+| `PROVENANCE_LICENCE_BLOCKED` | The document's licence is blocked by policy; `details.id` |
+| `SNAPSHOT_UNIT_ENCODING`, `SNAPSHOT_UNIT_CHANGED`, `SNAPSHOT_REGISTRY_MISSING`, `SNAPSHOT_DOCUMENT_DUPLICATE` | Integrity of the pinned snapshot failed while serving; the unit path is snapshot-relative |
+| `PROVENANCE_*` | A core provenance failure while resolving a citation or record |
+| `SNAPSHOT_UNAVAILABLE` with `details.cause` | Any other core failure while reading the pinned snapshot: `cause` is the core code (`REGISTRY_*`, `CONTENT_*`, `JSON_*`, `FS_SAFE_*`, `SNAPSHOT_*`, `CONFIG_*`, `SESSION_*`, or `UNKNOWN`); no message or path is forwarded |
+
+Every content response carries provenance: `sourceIds` (sorted, unique),
+`licence` and `citations` (one canonical source citation per source ID). A
+document with no upstream source has empty `sourceIds` and `citations`; its
+provenance is its document ID and its own licence.
+
+#### `search_docs`
+
+| Input | Type | Bounds |
+| --- | --- | --- |
+| `query` | string, required | 0-512 code points; MVP grammar (`skill:`/`source:` filters allowed) |
+| `limit` | integer | 1-50, default 10 |
+| `maxTokens` | integer | 64-32000; packs the limited hits |
+| `skill` | string | 1-512 printable characters without surrounding whitespace |
+| `source` | string | 1-512 printable characters without surrounding whitespace |
+
+Output: `{ snapshotId, query, filters: { skill, source }, rankingVersion,
+limit, maxTokens, totalHits, hits, pack }`.
+
+- `hits[] = { chunkId, documentId, ordinal, score, skill, source,
+  sourcePriority, sourceIds, licence, citations }`, ordered by the core
+  total order (score desc, source priority desc, document ID asc, ordinal
+  asc) and limited to `limit`.
+- `pack` is `null` without `maxTokens`; otherwise the core `pack-v1` result
+  `{ packVersion, maxTokens, usedTokens, remainingTokens, totalHits,
+  packedCount, reason, packed, skipped }`, where each packed chunk keeps its
+  full text (never truncated), provenance and token breakdown plus
+  `citations`.
+- `skill`/`source` are ANDed with the query filters. Because ranking carries
+  one source label per document, a required source selects documents that
+  cite every required source, labelled with the first one. A filter that
+  matches nothing returns an empty hit list, not an error. An empty query
+  ranks nothing.
+- Invalid query grammar (`QUERY_*`) is `TOOL_ARGUMENT_INVALID` with
+  `field: "query"` and `detail` equal to the core code.
+- One document is one chunk (ordinal 0) until heading-aware chunking exists,
+  so packing operates on whole documents. The index is built per call.
+
+#### `get_doc`
+
+| Input | Type | Bounds |
+| --- | --- | --- |
+| `id` | string, required | 1-529 characters: a document ID or `<document-id>#<ordinal>` |
+| `maxTokens` | integer | 64-32000; maximum content tokens |
+
+The document part is a relative POSIX snapshot path (at most 512
+characters); the ordinal is canonical decimal without sign or leading zeros.
+Output: `{ snapshotId, id, documentId, chunkId, ordinal, kind, skill,
+sourceIds, licence, citations, contentSha256, bytes, content }` (`chunkId`
+and `ordinal` are `null` when the input names a document).
+
+A malformed ID is `TOOL_ARGUMENT_INVALID` (`field: "id"`). A well-formed ID
+not in the snapshot is `NOT_FOUND_DOCUMENT` or `NOT_FOUND_CHUNK` and carries
+`details.id`. Every document currently has exactly one chunk (ordinal 0), so
+`#<n>` with `n > 0` is `NOT_FOUND_CHUNK`. `maxTokens` counts content tokens
+with the versioned tokenizer in index mode (not the packing overhead); a
+document over the budget is `DOCUMENT_TOO_LARGE`, never truncated. The
+content is read from the verified snapshot with its hash and size re-checked,
+and a missing or blocked licence is an error instead of content.
+
+#### `list_skills`
+
+No arguments. Output: `{ snapshotId, total, skills }` with
+`skills[] = { id, name, description, role, sourceIds, licence, citations }`
+sorted by document ID (UTF-16 code unit order). Only authored skill units are
+listed.
+
+#### `list_sources`
+
+No arguments. Output: `{ snapshotId, total, sources }` with
+`sources[] = { id, title, url, version, commit, licence, retrievedAt,
+contentSha256, units, citation }` sorted by source ID. `units` is the number
+of source-kind manifest units attributed to the source. Each record is
+resolved from the snapshot's own registry and manifest pins.
+
+#### `get_source`
+
+| Input | Type | Bounds |
+| --- | --- | --- |
+| `sourceId` | string, required | 1-64 characters, lowercase slug `[a-z0-9]+(-[a-z0-9]+)*` |
+
+Output: `{ snapshotId, provenance, citation, units }` with `provenance =
+{ id, title, url, version, commit, licence, retrievedAt, contentSha256 }`
+(the canonical eight-field record) and `units[] = { path, kind, bytes,
+sha256, text }` for every manifest unit attributed to the source, sorted by
+snapshot-relative POSIX path. An unknown source is `NOT_FOUND_SOURCE` with
+`details.id`; a malformed ID is `TOOL_ARGUMENT_INVALID`.
+
+#### `snapshot_info`
+
+No arguments. Output: `{ snapshotId, schema: { name, version }, sourceCount,
+unitCount, byteCount, documentCount }`. It contains no filesystem path at
+all - not even a snapshot-relative one - and `snapshotId` is the
+content-addressed `sha256:<64 hex>` ID.
 
 ### 5.3 Resources
 
@@ -833,7 +955,7 @@ name above is an unknown method (`-32601`). M3-002 implements them.
 Resource contents include MIME type, size and a provenance header. Paths are
 validated against the snapshot manifest; traversal is rejected.
 
-In M3-001 no resource exists yet: `resources/list` returns
+In M3-002 no resource exists yet: `resources/list` returns
 `{"resources": []}` and `resources/read` is an unknown method (`-32601`).
 M3-003 implements them.
 
@@ -841,9 +963,13 @@ M3-003 implements them.
 
 | Limit | Value | Error |
 | --- | --- | --- |
-| Query length | 512 code points | `QUERY_TOO_LONG` |
-| Results per request | 50 | `LIMIT_EXCEEDED` |
-| Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` |
+| Query length | 512 code points | `QUERY_TOO_LONG` (tool `TOOL_ARGUMENT_INVALID`) |
+| Results per request | 50 | `TOOL_ARGUMENT_INVALID` (`limit`) |
+| Packing budget | 64-32000 tokens | `TOOL_ARGUMENT_INVALID` (`maxTokens`) |
+| Filter label | 512 characters | `TOOL_ARGUMENT_INVALID` (`skill`/`source`) |
+| Document or chunk ID | 529 characters | `TOOL_ARGUMENT_INVALID` (`id`) |
+| Source ID | 64 characters | `TOOL_ARGUMENT_INVALID` (`sourceId`) |
+| Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` (M3-003) |
 | Request bytes / message bytes / line bytes | 1 MiB | `REQUEST_TOO_LARGE` (JSON-RPC `-32600`) |
 | JSON nesting depth | 32 | `REQUEST_TOO_DEEP` (`-32600`) |
 | JSON-RPC id length | 128 code units | `INVALID_ID` (`-32600`) |
@@ -854,10 +980,10 @@ M3-003 implements them.
 | Shutdown grace | 2 s | exit 1 if a request does not drain |
 | Diagnostic line | 512 code units | truncated with `…` |
 
-Limits are constants in one module (`packages/mcp/src/limits.ts`), tested,
-and may only change with a documented compatibility note. In M3-001 only the
-transport rows are reachable because no tool or resource exists; the query,
-results and resource rows are enforced when M3-002/003 add them.
+Limits are constants in one module (`packages/mcp/src/limits.ts`) and the
+tool limits mirror the core contracts in
+`packages/mcp/src/tools/context.ts`; they may only change with a documented
+compatibility note.
 
 ### 5.5 JSON-RPC error mapping (M3-001, implemented)
 
@@ -877,6 +1003,9 @@ trace, a host path or a secret.
 | Nesting over 32 | -32600 | Invalid Request | `REQUEST_TOO_DEEP` |
 | `params` present but not an object/array | -32602 | Invalid params | `INVALID_PARAMS` |
 | `initialize` params invalid | -32602 | Invalid params | `INVALID_PARAMS` (with `field` when identifiable) |
+| `tools/call` params not an object, unknown member, missing/invalid name or non-object arguments | -32602 | Invalid params | `TOOL_ARGUMENT_INVALID` with `field` and, once the tool is known, `tool` |
+| Tool arguments invalid (type, unknown field, bounds, malformed ID) | -32602 | Invalid params | `TOOL_ARGUMENT_INVALID` with `tool`, `field` and `detail` |
+| Unknown tool name | -32602 | Invalid params | `TOOL_NOT_FOUND` with `tool` |
 | Unknown method | -32601 | Method not found | `METHOD_NOT_FOUND` with `method` |
 | Unsupported protocol revision | -32001 | Unsupported protocol version | `PROTOCOL_VERSION_UNSUPPORTED` |
 | More than 4 concurrent requests | -32002 | Server busy | `BUSY` |
@@ -888,9 +1017,8 @@ trace, a host path or a secret.
 echoed whenever it is a non-empty string of at most 128 code units or a
 finite number; an error that cannot attribute the message uses `id: null`.
 Notifications never receive a response, not even an error response. A
-response sent by the client is ignored because the M3-001 server sends no
-requests of its own.
-
+response sent by the client is ignored because the server sends no requests
+of its own.
 ## 6. Determinism of API output
 
 - JSON fields in fixed order; no timestamps, hostnames, absolute paths or
@@ -1517,6 +1645,29 @@ never include an absolute host path.
   snapshot proves it agrees with its manifest, not who produced it. Signatures,
   trusted distribution and the CLI/MCP session wiring are later milestones,
   as is garbage collection. `meta.json` is untrusted operational data.
+
+### 10.10 Shared pinned-snapshot context (M3-002)
+
+`openPinnedSnapshot` and `openSnapshotContext` (group
+`snapshot-context`) are the single implementation the CLI and the MCP
+server use to read a snapshot. They resolve the configuration and the
+project session, refuse a `--snapshot` override that disagrees with the
+session pin, open exactly the pinned directory, verify it completely
+(`verifySnapshot` with `expectedId`) and - for the context - build the
+sorted catalogue of retrievable documents (`skill`, `reference` and
+`source` text units; registry, lockfile and binary units excluded) with the
+document ID derived by dropping the `content/` prefix. `readUnitText`
+re-reads a unit confined to the snapshot root, without following symlinks,
+and re-checks its byte length and SHA-256 against the verified manifest;
+`loadSnapshotRegistry` does the same for the registry and lockfile units
+before parsing them. `parseSnapshotDocumentId` validates a document or
+chunk ID (`<relative POSIX document-id>[#<canonical ordinal>]`, at most 529
+characters). Failures use `SnapshotContextError` with the stable codes
+`SNAPSHOT_UNIT_ENCODING`, `SNAPSHOT_UNIT_CHANGED`,
+`SNAPSHOT_REGISTRY_MISSING`, `SNAPSHOT_DOCUMENT_DUPLICATE` and
+`SNAPSHOT_DOCUMENT_ID_INVALID`; filesystem, configuration, session and
+snapshot errors keep their own core types. The context is read-only: it
+opens files for reading and never writes, executes or connects.
 
 ## 11. Configuration and session (`@nuxt-skills/core`, implemented)
 
@@ -2505,11 +2656,11 @@ sections 8–15 summarize it.
   details. They are not importable and their names do not appear in the
   contract.
 
-### 16.2 Frozen inventory (API version 1.0.0)
+### 16.2 Frozen inventory (API version 1.1.0)
 
-The contract has **332 exported names**: **193** have a runtime value
-(179 value-only plus 14 classes, which are also types) and **153** are
-type-only. The 17 documented groups are:
+The contract has **353 exported names**: **204** have a runtime value
+(189 value-only plus 15 classes, which are also types) and **149** are
+type-only. The 18 documented groups are:
 
 | Group | Exports | Domain |
 | --- | --- | --- |
@@ -2530,6 +2681,7 @@ type-only. The 17 documented groups are:
 | `ranking` | 17 | Versioned BM25 ranking |
 | `pack` | 20 | Token-budget packing with provenance |
 | `provenance` | 24 | Source records, citations and cited content |
+| `snapshot-context` | 21 | Session-pinned snapshot context shared by the CLI and MCP |
 
 ### 16.3 Stability promise
 

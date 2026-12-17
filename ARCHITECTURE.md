@@ -183,10 +183,14 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   It has no write tool, no shell tool and no sampling/elicitation. M3-001
   implements the skeleton: newline-delimited JSON-RPC framing with bounded
   parsing (1 MiB per message, depth 32), protocol-version negotiation for the
-  documented MCP revisions, tools and resources capabilities only, empty
-  `tools/list` and `resources/list` and a clean EOF/signal shutdown
-  (API §5). The CLI reaches it through `nuxt-skills mcp`; the tools,
-  resources and snapshot pinning arrive in M3-002/003.
+  documented MCP revisions, tools and resources capabilities only and a
+  clean EOF/signal shutdown (API §5). M3-002 pins the session snapshot once
+  at startup - through the same core context the CLI uses - and registers the
+  six read-only tools `search_docs`, `get_doc`, `list_skills`,
+  `list_sources`, `get_source` and `snapshot_info`; every content response
+  carries source IDs, licence and canonical citations, and no tool writes,
+  executes or connects. Resources arrive in M3-003. The CLI reaches it
+  through `nuxt-skills mcp`.
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 

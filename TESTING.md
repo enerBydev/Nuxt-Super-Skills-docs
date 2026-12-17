@@ -275,9 +275,8 @@ built server and speaks newline-delimited JSON-RPC over stdin/stdout, never a
 mock: both supported protocol revisions; an unsupported revision returning
 `-32001` with `data.requested`/`data.supported` and a later valid
 `initialize` succeeding; invalid JSON and invalid UTF-8 (`-32700`);
-non-message JSON and JSON-RPC batches (`-32600`); unknown methods including
-`tools/call`, `resources/read`, `prompts/list`, `sampling/createMessage`
-and `elicitation/create` (`-32601`); invalid `initialize`,
+non-message JSON and JSON-RPC batches (`-32600`); unknown methods (`resources/read`, `prompts/list`,
+`sampling/createMessage`, `elicitation/create`; `-32601`); invalid `initialize`,
 `tools/list` and `ping` params (`-32602`); null ids rejected while an absent
 id is a notification; notifications and client responses producing no
 response; CRLF, blank lines and an unterminated final line; oversized
@@ -295,6 +294,27 @@ request under EOF still gets its response; and an idle SIGTERM exits 0.
 Round 3 adds: a destroyed stdout with enough requests to surface EPIPE must
 exit 1 within 3 s while stdin stays open, and a cooperative 500 ms handler
 must drain normally under EOF (no abort, no `-32603`).
+
+The MCP tools suite (`packages/mcp/test/tools.test.mjs`) spawns the same
+built server against a real snapshot store and a project whose session pins a
+snapshot built from the core fixture corpus, then exercises every tool over
+stdio. It asserts: the exact six-tool registration with descriptions, input
+schemas and read-only annotations; each tool's valid path (sorted listings,
+provenance and citations on every content response, packing within budget,
+chunk lookup, provenance record and derived units); every invalid type,
+unknown field and boundary (limit 0/51, maxTokens 63/32001, filter labels,
+over-long query, malformed document/chunk/source IDs); unknown document,
+chunk and source IDs as stable tool errors carrying the ID; empty search
+results without error; `get_doc` refusing an over-budget document instead of
+truncating at the exact token boundary; `tools/call` parameter errors
+(unknown tool, non-object params/arguments, unknown members, accepted
+`_meta`); `snapshot_info` containing no path of any kind; the snapshot
+pinned at startup surviving a later session activation until restart; and
+byte-identical repeated responses for every tool. Canaries prove the
+read-only claim: a sandbox tree fingerprint is unchanged after a full tool
+session and a preloaded runtime canary marks any TCP connect, DNS lookup or
+fetch, plus a PATH of trap executables; a static check rejects write, exec or
+network imports in the built tool modules.
 
 The `update` tests build real bundles by copying fixture snapshots produced
 through the public core API and run the binary as a subprocess:
