@@ -12,7 +12,9 @@ stable citations.
 M2-001 adds the CLI skeleton tests: the argument grammar and bounds, the
 versioned JSON envelope and its drift mutations, the complete 0–6 exit-code
 mapping, a static import policy and the built binary executed as a real
-subprocess.
+subprocess. M2-007 adds the frozen CLI contract suite: every command's success
+and error envelope against checked-in JSON Schema documents, the executed
+error-class table, no-stack assertions and byte-identical repeated runs.
 The M0 documentation
 audit and its tests remain in the main repository, and the `docs` GitHub
 Actions workflow runs everything on Node 22. Further runtime test suites are
@@ -295,13 +297,38 @@ through the public core API and run the binary as a subprocess:
 
 ## 6. Contract tests
 
-- CLI: every command with `--json` validates against a JSON Schema kept with
-  the API documentation; field order and absence of host-specific values are
-  asserted. For the M2-001 skeleton (implemented), `validateEnvelope` in
-  `packages/cli/src/output.ts` is the schema version 1 validator and the
-  contract test asserts both valid envelopes and rejected drift (unknown
-  schema version, `data` plus `error`, unknown exit code, extra keys,
-  malformed snapshot ID).
+- CLI (M2-007, implemented): `packages/cli/test/contract.test.mjs` is the
+  frozen contract. `packages/cli/contracts/v1/envelope.schema.json` is a real
+  JSON Schema (draft 2020-12) document for envelope schema version 1: the
+  success and error envelopes plus one data shape per command (`help`,
+  `version`, `init`, `list`, `get`, `search`, `source`, `snapshot`
+  list/show/verify/activate, `update`, `verify` and `doctor`), with types,
+  required/optional fields, enums, patterns and the `x-field-order` extension
+  that pins serialization order (JSON Schema cannot express it). The CLI
+  workspace has no runtime dependency, so
+  `packages/cli/test-support/contract-schema.mjs` implements exactly the
+  keywords those documents use; an unknown-keyword walk fails on a typo such
+  as `requird`. Every command is exercised through the built binary in both
+  output modes.
+  `packages/cli/contracts/v1/errors.json` freezes the error classes: one
+  executed case per documented exit class 2/3/4/5/6 of every command with its
+  exact exit code and machine code (for `doctor`, whose 4 and 5 are success
+  envelopes, the problem ID that forces the diagnosis), and the classes that
+  are unreachable with the reason. The test requires every class to be
+  executed or documented, runs each case as JSON and as human output, and
+  asserts no stack frame and no `Error:` prefix without
+  `NUXT_SKILLS_DEBUG`. Every representative invocation (JSON and human) runs
+  twice and must produce identical status, stdout and stderr bytes.
+  `packages/cli/contracts/v1/inventory.json` records the contract
+  `apiVersion` and a SHA-256 over `{apiVersion, schema, errors}`; the change
+  process is in `packages/cli/CONTRACT-CHANGELOG.md`: edit schema and code
+  together, bump `apiVersion` (minor for additions, major for removal,
+  rename, type, order or code change), add a changelog entry, run
+  `UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli` to write a review diff
+  under `reports/contract-review/` and fail, then rerun with
+  `ACCEPT_CLI_CONTRACT=1` after reviewing. `ACCEPT_CLI_CONTRACT=1` alone is a
+  usage error. The M2-001 structural validator `validateEnvelope` in
+  `packages/cli/src/output.ts` remains the in-process schema guard.
 - MCP: `initialize`, `tools/list`, each `tools/call`, `resources/list` and
   `resources/read` validate against the protocol schema and the project's
   tool schemas.
@@ -458,7 +485,9 @@ npm run build                         # build @nuxt-skills/core
 npm test                              # build, then documentation and core tests
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
-npm test -w @nuxt-skills/cli           # CLI skeleton suite against the built binary
+npm test -w @nuxt-skills/cli           # CLI skeleton, commands and frozen contract suite
+UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # contract change: write a review diff and fail
+UPDATE_CLI_CONTRACT=1 ACCEPT_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # only after reviewing the diff
 node packages/cli/dist/main.js --help  # the built binary itself
 npm run docs:audit                    # documentation audit
 npm run docs:audit:public             # public-only audit used by CI
