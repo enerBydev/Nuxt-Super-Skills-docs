@@ -233,6 +233,15 @@ M3-007 implements the layer in `@nuxt-skills/adapters`:
   arguments only; no environment value is ever written, and the layer never
   opens a socket.
 
+M3-008 adds the evidence ledger behind those levels (`HOST_VERIFICATION` in
+`packages/adapters/src/verification.ts`) and the host matrix suite
+(`packages/adapters/test/hosts.test.mjs`): an L2 or higher claim is rejected
+without a host version, exact command, transcript, date and environment, and a
+host upgrade that breaks the recorded handshake demotes the row to L1 and
+returns the `RISK-009` incident to open. Claude Code is the only host with L2
+evidence (the real host loaded the installed MCP entry and completed
+`initialize` + `tools/list`); the rest stay L0/L1 and L3 is not claimed.
+
 ### 4.5 Distribution layer
 
 - npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`,

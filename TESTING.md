@@ -278,6 +278,22 @@ Per package:
   inline table, `"""` or `'''` value is refused on install and on a second
   install with the file untouched, and a force replacement keeps a leading
   UTF-8 BOM.
+- `hosts.test.mjs` adds the host verification matrix: per host, read-only
+  detection, the exact installed file set, an idempotent second install and a
+  byte-exact uninstall in a fixture home; a verification ledger that refuses an
+  L2 claim without a transcript, host version, command, date and environment;
+  the demotion rule (a broken host upgrade returns L1 plus the `RISK-009`
+  entry); and, when the Claude Code binary is installed, a real host handshake.
+  The host runs only against an isolated `HOME`/`XDG_CONFIG_HOME` fixture in the
+  sandbox, the real host configuration is fingerprinted before and after to
+  prove it is never written, and a shim records the JSON-RPC transcript so the
+  test asserts `initialize` + `tools/list` against the real MCP server
+  (`protocolVersion` pinned to the negotiated 2025-11-25). Inherited host
+  configuration variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_*`,
+  `OPENCODE_CONFIG*`) are stripped from the host environment and the guard
+  rejects any that would point outside the fixture; a regression sets
+  `CLAUDE_CONFIG_DIR` to a temporary directory and proves the host never writes
+  there. The test skips when the binary is absent.
 
 Properties worth testing with generated cases:
 
@@ -519,9 +535,13 @@ Scenarios:
 4. Corrupted snapshot → verify fails → query refuses → rollback works.
 5. Public-only checkout → tests and public docs work without internal docs.
 
-Host tests are labeled by capability level (L1–L3, see HARNESSES.md) and
-record host name, version and transcript. A host that cannot run in CI is
-verified manually with the same script and its evidence stored internally.
+Host tests are labeled by capability level (L0–L3, see HARNESSES.md) and
+record host name, version and transcript. `packages/adapters/test/hosts.test.mjs`
+runs a real host only when its binary is installed, always against an isolated
+`HOME`/`XDG_CONFIG_HOME` fixture under the test sandbox, and asserts the real
+configuration is unchanged; otherwise the test skips and the row stays L0/L1.
+A host that cannot run in CI is verified manually with the same script and its
+evidence stored in `docs/internal`.
 
 ## 8. Determinism tests (offline core pipeline, implemented in M1)
 
