@@ -500,6 +500,49 @@ Windows-branch unit checks. The `ci` matrix executed the macOS and Windows legs
 on PR #83; both are advisory and red (65 and 82 failures, see §3), so full
 three-OS runtime support is still unclaimed.
 
+Release packaging check (M4-002, implemented): `scripts/release-check.mjs`
+is the offline release gate shared by local evidence and
+`.github/workflows/release.yml`:
+
+```bash
+npm run build
+node scripts/release-check.mjs --version 0.0.0 --artifacts-dir /tmp/release
+```
+
+It validates the requested SemVer version against the root and every
+publishable `package.json` (version, `files`, `exports`, `engines.node`,
+`publishConfig.access` and workspace dependency ranges), refuses a dirty
+worktree (`git status --porcelain` must be empty; `--allow-dirty` exists only
+for tests and sandboxes), packs every publishable package with a real
+`npm pack` into the destination, writes `SHA256SUMS` and a dependency-first
+`PUBLISH-ORDER`, and re-reads the checksum file to prove every digest matches
+the tarball bytes and that the file is the canonical byte-for-byte
+serialization. It also asserts that each tarball contains every declared
+`exports`, `main`, `types` and `bin` entry and at least one compiled
+`dist/*.js`, so a package.json-only tarball fails even though `dist/` is
+gitignored. It runs `npm pack` through `npm` (or the `npm.cmd` shim on
+Windows) with `--offline` and install scripts disabled; it never fetches,
+installs or publishes.
+
+`test/release-check.test.mjs` covers the SemVer grammar, version and metadata
+violations, the dirty-tree refusal, publish order, known SHA-256 vector, a real
+four-package pack with checksum verification and the tamper cases (altered
+tarball, tampered checksum file, missing tarball). `test/release-policy.test.mjs`
+statically checks the release workflow (manual trigger, dry-run default,
+SHA-pinned actions, least-privilege permissions, OIDC scoping, protected
+environment, no stored token, attestation and artifact steps), the changelog
+contract and the `.npmrc` credential policy. The workflow YAML is also parsed
+with PyYAML as a syntax check.
+
+Platform and execution evidence:
+
+| Item | Evidence |
+| --- | --- |
+| Local dry run (Linux, Node 24) | Executed: four tarballs packed, `SHA256SUMS` verified byte for byte; the output is recorded in the internal evaluation log |
+| Release workflow | Reasoned, not executed: YAML parsed and statically tested; the first GitHub Actions run is pending |
+| Attestation and trusted publishing | Reasoned, not executed: they need the GitHub OIDC environment and the npm trusted publisher; they are not claimed until the first real release |
+| macOS and Windows | Not claimed: the advisory CI legs are still red (see §3), so release evidence is Linux-only |
+
 ## 6. Contract tests
 
 - CLI (M2-007, implemented): `packages/cli/test/contract.test.mjs` is the
@@ -788,6 +831,8 @@ npm run docs:audit:strict             # requires docs/internal
 node scripts/build-snapshot.mjs      # immutable fixture snapshot -> snapshots/
 node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
 node scripts/verify-engines.mjs      # Node >=22 engine policy
+node scripts/release-check.mjs       # offline release dry run (clean tree + build required)
+node --test test/release-check.test.mjs test/release-policy.test.mjs  # release suites
 node --test --experimental-test-coverage   # same suite with the coverage table (CI artifact)
 ```
 
