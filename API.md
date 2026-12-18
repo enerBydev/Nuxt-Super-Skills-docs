@@ -755,11 +755,14 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   `<home>/adapters/<host>/files/<sha256>.orig`). An unmanaged collision is
   refused with exit 2 unless `--force`; `--force` replaces only the
   conflicting managed entry and still keeps the original backup.
-  `--dry-run` returns the same data as `plan`. A failed write rolls back
-  every file written by that run.
-- `uninstall` restores the backed-up bytes exactly and removes the manifest,
-  backups and directories the install created (when empty). If an installed
-  file changed since install, it refuses with exit 4.
+  `--dry-run` writes nothing and returns the install data with
+  `action: "install"`, `dryRun: true`, `installed: false` and
+  `alreadyInstalled` equal to `upToDate` (it is the install plan, not the
+  `plan` subcommand's envelope). A failed write rolls back every file
+  written by that run.
+- `uninstall` restores the backed-up bytes exactly (content and mode) and
+  removes the manifest, backups and directories the install created (when
+  empty). If an installed file changed since install, it refuses with exit 4.
 
 Every subcommand emits the same data object with fixed field order:
 `action`, `host`, `operation`, `dryRun`, `force`, `stateDirectory`,
@@ -769,14 +772,32 @@ apply are `null` or empty arrays. `files[]` entries are
 `{path, role, action, beforeSha256, afterSha256, diff, note}`.
 
 Exit codes: 2 for invalid arguments, an unknown host and an unmanaged
-collision; 3 when `uninstall` finds no manifest; 4 for a symlinked, special,
-oversized, non-UTF-8, tampered or drifted host/state file; 1 for a write or
-rollback failure. 5 and 6 are not reachable.
+collision; 3 when `uninstall` finds no manifest; 4 for install or uninstall
+drift, and for a symlinked, special, oversized, non-UTF-8 or tampered
+host/state file; 1 for a write or rollback failure. 5 and 6 are not
+reachable.
 
-Limits: only user-level configuration is managed (project instruction files
-are never touched); Codex CLI and Gemini CLI have no verified skills
-directory, so they get the instruction block and MCP entry only; no real host
-has been exercised end to end, so every row is at most L1 (HARNESSES.md).
+Limits and format rules:
+
+- Only user-level configuration is managed; project instruction files are
+  never touched.
+- Codex CLI and Gemini CLI have no verified skills directory, so they get
+  the instruction block and MCP entry only.
+- No real host has been exercised end to end, so every row is at most L1
+  (HARNESSES.md).
+- Codex TOML: only the exact `[mcp_servers.nuxt-skills]` header is managed.
+  Any other spelling or structure that declares the same path (quoted
+  segments, extra spaces, a trailing comment on the header, dotted keys,
+  inline tables, child tables, arrays of tables) is refused even with
+  `--force`, because rewriting it could not be done safely; the merged TOML
+  is scanned again and refused if it would declare a path twice.
+- JSON/JSONC: comments and trailing commas are preserved, and a leading UTF-8
+  BOM is preserved. The MCP entry is inserted textually, so an entry replaced
+  by `--force` loses the comments inside that entry.
+- The plan diff is a valid unified diff with one hunk per file (common prefix
+  and suffix trimmed, three context lines) and the standard
+  `\ No newline at end of file` marker; it is exact but not a minimal edit
+  script.
 
 ### 4.11 `mcp` (M3-001, implemented)
 

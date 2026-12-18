@@ -258,8 +258,18 @@ Per package:
   files are refused with the target untouched; a tampered manifest cannot
   escape the host paths; install drift is reported; and plan/detection data is
   JSON-safe, POSIX-normalized and byte-deterministic. Every host is also
-  installed and uninstalled back to an identical home. The CLI contract suite
-  executes each adapter subcommand's envelope and error class.
+  installed and uninstalled back to an identical home. Round 1 of the
+  independent review adds: every foreign TOML declaration of the server
+  (trailing comment, extra spaces, quoted segments, dotted keys, inline
+  tables, child tables, arrays of tables) is refused with and without
+  `--force` and the file stays untouched, while the canonical table stays
+  idempotent; a tampered pending journal cannot delete a path outside the host
+  configuration; the original mode (0o600/0o640/0o664/0o755) survives a
+  restrictive umask; a comma inside a JSONC comment does not confuse the
+  merge; a BOM-prefixed MCP document is merged and restored exactly; and the
+  diff of text without a final newline is valid and applicable. The CLI
+  contract suite executes each adapter subcommand's envelope and error class
+  with `XDG_CONFIG_HOME` pinned to the fixture home.
 
 Properties worth testing with generated cases:
 
