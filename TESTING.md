@@ -534,6 +534,20 @@ environment, no stored token, attestation and artifact steps), the changelog
 contract and the `.npmrc` credential policy. The workflow YAML is also parsed
 with PyYAML as a syntax check.
 
+Temporary staging (M4-003, implemented): `test/staging-policy.test.mjs`
+statically checks `.github/workflows/staging.yml`: manual-only trigger,
+lifecycle inputs, SHA-pinned actions with version comments, least privilege
+(`contents: write` only in the create and teardown jobs), per-candidate
+concurrency, absence of a permanent `staging` ref, a push refspec restricted
+to `staging/<12-hex>`, explicit `main`/`develop` refusal, candidate
+validation (full 40-hex SHA or tag, resolved to an existing commit in
+`main`/`develop` history with `git merge-base --is-ancestor`), no
+expression interpolation inside run blocks, the CLI/adapter/MCP smoke steps
+and the teardown decision plus deletion verification. The workflow YAML is
+parsed with PyYAML. The smoke shell blocks were also executed locally against
+a fixture HOME, and the create/teardown blocks against a local bare
+repository; the remote lifecycle run is pending.
+
 Platform and execution evidence:
 
 | Item | Evidence |
