@@ -242,7 +242,24 @@ Per package:
   whose custom store is declared in the user config.
 - `mcp`: framing and strict parsing, version negotiation, capabilities,
   request validation, tool handlers, resource lookup, limits and shutdown.
-- `adapters`: detection, merge, idempotency, uninstall.
+- `adapters`: the capability matrix is complete and honest (a host never
+  claims a level above its evidence); detection is fingerprinted before and
+  after with modes and nanosecond mtimes to prove it never writes; the plan
+  lists every path and its diff is applied by the test to prove it is exact;
+  a second install changes no byte and duplicates no marker or MCP entry;
+  uninstall restores BOM/CRLF/JSONC/no-final-newline originals byte for byte;
+  unmanaged instruction-marker, JSON and TOML collisions are refused and only
+  replaced with `force`, after which uninstall still restores the original
+  backup; dotted TOML declarations are refused even with force; skill files
+  are installed per host directory and empty directories are pruned;
+  environment secrets never reach a written file; a real write failure
+  (read-only directory) rolls back every written file and its state;
+  symlinked files, directories, skills roots, FIFOs, non-UTF-8 and oversized
+  files are refused with the target untouched; a tampered manifest cannot
+  escape the host paths; install drift is reported; and plan/detection data is
+  JSON-safe, POSIX-normalized and byte-deterministic. Every host is also
+  installed and uninstalled back to an identical home. The CLI contract suite
+  executes each adapter subcommand's envelope and error class.
 
 Properties worth testing with generated cases:
 

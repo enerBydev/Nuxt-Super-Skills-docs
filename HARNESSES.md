@@ -1,7 +1,8 @@
 # Harnesses and host adapters
 
-Status: strategy specified in M0; host verification is planned for M3.
-No host is claimed as supported until the matrix records evidence.
+Status: strategy specified in M0; the adapter layer and its fixture-home
+tests exist in M3 (ISS-M3-007). Real host verification is ISS-M3-008. No host
+is claimed as supported until the matrix records evidence.
 
 ## 1. What "harness" means here
 
@@ -79,10 +80,10 @@ the M3 host-verification work, not promises.
 
 | Host | Instruction surface | Skills surface | MCP transport | Level | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| OpenCode | `AGENTS.md` | Skills directory | stdio | L0 | To verify |
-| Claude Code | `CLAUDE.md` (and `AGENTS.md` compatibility) | Skills directory | stdio | L0 | To verify |
-| Codex CLI | `AGENTS.md` | To verify | stdio | L0 | To verify |
-| Gemini CLI | `GEMINI.md` | To verify | stdio | L0 | To verify |
+| OpenCode | `AGENTS.md` | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/install.test.mjs` (fixture home) |
+| Claude Code | `CLAUDE.md` (and `AGENTS.md` compatibility) | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/install.test.mjs` (fixture home) |
+| Codex CLI | `AGENTS.md` | To verify (no verified directory) | stdio | L0 | To verify |
+| Gemini CLI | `GEMINI.md` | To verify (extensions are a different format) | stdio | L0 | To verify |
 | Cursor | Rules/`AGENTS.md` | To verify | stdio | L0 | To verify |
 | GitHub Copilot | Copilot instructions | To verify | stdio (agent-dependent) | L0 | To verify |
 
@@ -121,8 +122,14 @@ The adapter must:
 5. record an install manifest for uninstall;
 6. never write outside the host's declared configuration root.
 
-These commands are planned; the final CLI surface is fixed in API.md and
-implemented with the adapter work in M3.
+These commands are implemented by ISS-M3-007 (API.md §4.10). They manage
+user-level host configuration only: project instruction files are never
+touched. `plan` and `install --dry-run` write nothing, `install` is
+idempotent and reversible, and `--force` is required to replace unmanaged
+conflicting content. Codex CLI and Gemini CLI have no verified skills
+directory, so their skills surface is delivered through the instruction block.
+No real host has been driven end to end yet: the matrix stays at L1 at most
+until ISS-M3-008 records reproducible host evidence.
 
 ## 8. Related documents
 

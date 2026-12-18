@@ -210,6 +210,29 @@ idempotent, merge instead of overwrite, and are reversible. The host matrix
 and claimed capabilities live in HARNESSES.md; unverified combinations are
 reported as experimental, not supported.
 
+M3-007 implements the layer in `@nuxt-skills/adapters`:
+
+- **Capability matrix.** One frozen record per host (OpenCode, Claude Code,
+  Codex CLI, Gemini CLI) declares its skills directory, instruction file, MCP
+  file/format/key path, supported surfaces and detection paths. The level is
+  the highest one with evidence and is never raised by code alone.
+- **Read-only detection.** `lstat` evidence plus bounded, no-follow UTF-8
+  reads; a symlinked component is reported, never followed, and detection
+  writes nothing.
+- **Merge, not rewrite.** The instruction block is delimited by versioned
+  markers carrying the tool version, host and body hash; the MCP entry is
+  spliced into the original JSONC/TOML text so unrelated content, comments
+  and formatting survive. Merges are pure functions and return collisions
+  instead of guessing; an unmanaged collision needs an explicit `force`.
+- **Atomic and reversible.** Writes use a temporary file, fsync and rename
+  after re-verifying the planned bytes; the original bytes are stored
+  content-addressed under `<home>/adapters/<host>/` before the first write,
+  an install journal allows crash recovery, a failure rolls back, and
+  uninstall restores the original file byte for byte.
+- **No secrets, no network.** Generated entries contain the command and its
+  arguments only; no environment value is ever written, and the layer never
+  opens a socket.
+
 ### 4.5 Distribution layer
 
 - npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`,
