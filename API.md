@@ -786,11 +786,14 @@ Limits and format rules:
 - No real host has been exercised end to end, so every row is at most L1
   (HARNESSES.md).
 - Codex TOML: only the exact `[mcp_servers.nuxt-skills]` header is managed.
-  Any other spelling or structure that declares the same path (quoted
-  segments, extra spaces, a trailing comment on the header, dotted keys,
-  inline tables, child tables, arrays of tables) is refused even with
-  `--force`, because rewriting it could not be done safely; the merged TOML
-  is scanned again and refused if it would declare a path twice.
+  Any other spelling or structure that declares the same path is refused
+  even with `--force`, because rewriting it could not be done safely:
+  quoted segments (basic-string escapes such as `\u002D` are decoded, so an
+  escaped spelling is attributed to the real path), extra spaces, a trailing
+  comment on the header, dotted keys, inline tables, child tables and arrays
+  of tables. Multi-line values (arrays, inline tables and `"""`/`'''`
+  strings) are tracked as values, never mistaken for headers or keys. The
+  merged TOML is scanned again and refused if it would declare a path twice.
 - JSON/JSONC: comments and trailing commas are preserved, and a leading UTF-8
   BOM is preserved. The MCP entry is inserted textually, so an entry replaced
   by `--force` loses the comments inside that entry.
@@ -798,6 +801,9 @@ Limits and format rules:
   and suffix trimmed, three context lines) and the standard
   `\ No newline at end of file` marker; it is exact but not a minimal edit
   script.
+- File modes: a replaced file keeps its recorded mode exactly (independent of
+  the process umask); a new file follows the umask. Uninstall restores both
+  content and mode.
 
 ### 4.11 `mcp` (M3-001, implemented)
 

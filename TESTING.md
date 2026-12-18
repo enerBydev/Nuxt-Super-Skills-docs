@@ -269,7 +269,12 @@ Per package:
   merge; a BOM-prefixed MCP document is merged and restored exactly; and the
   diff of text without a final newline is valid and applicable. The CLI
   contract suite executes each adapter subcommand's envelope and error class
-  with `XDG_CONFIG_HOME` pinned to the fixture home.
+  with `XDG_CONFIG_HOME` pinned to the fixture home. Round 2 adds: escaped
+  TOML key segments (`\u002D`, `\u005F`, `\U0000002D`) are attributed to the
+  real path and refused, multi-line arrays, inline tables and `"""`/`'''`
+  strings are preserved while the managed table is still merged once and
+  uninstalled byte-exactly, and a new file follows the umask while a replaced
+  file keeps its exact mode.
 
 Properties worth testing with generated cases:
 
