@@ -1,8 +1,9 @@
 # Harnesses and host adapters
 
 Status: strategy specified in M0; the adapter layer and its fixture-home
-tests exist in M3 (ISS-M3-007). Real host verification is ISS-M3-008. No host
-is claimed as supported until the matrix records evidence.
+tests exist in M3 (ISS-M3-007), and M3-008 records the host verification
+matrix. Claude Code has L2 evidence (a real MCP handshake); no host is claimed
+as supported above its recorded level, and L3 is not claimed.
 
 ## 1. What "harness" means here
 
@@ -70,20 +71,25 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
 | L2 | MCP registered and reachable | MCP client test against the host config |
 | L3 | End-to-end verified | Real host run with a recorded transcript and version |
 
-The MVP release claims at most L1 for a host until L3 evidence exists. The
-matrix records the level, host version and evidence link.
+A row moves up only with the evidence its level requires. L2 requires the
+host (or its documented config-loading path) to load the installed MCP
+configuration and complete `initialize` + `tools/list` against the real
+server, with a recorded transcript. L3 requires an end-to-end host run with a
+model turn; the evidence ledger records the kind of run, so an L2 handshake
+transcript can never be relabelled as L3. L3 is not claimed in this release.
+No host is called "supported" above its row.
 
 ## 5. Host matrix
 
-Every row starts unverified. "Surface" entries are hypotheses to confirm in
-the M3 host-verification work, not promises.
+Every row starts unverified. "Surface" entries are hypotheses confirmed (or
+left unverified) by the M3-008 host-verification work, not promises.
 
 | Host | Instruction surface | Skills surface | MCP transport | Level | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| OpenCode | `AGENTS.md` | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/install.test.mjs` (fixture home) |
-| Claude Code | `CLAUDE.md` (and `AGENTS.md` compatibility) | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/install.test.mjs` (fixture home) |
-| Codex CLI | `AGENTS.md` | To verify (no verified directory) | stdio | L0 | To verify |
-| Gemini CLI | `GEMINI.md` | To verify (extensions are a different format) | stdio | L0 | To verify |
+| OpenCode | `AGENTS.md` | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/hosts.test.mjs` (fixture home); L2 not claimed: `opencode mcp list --standalone` reported no servers even for a configuration the host itself wrote (2.4.3) |
+| Claude Code | `CLAUDE.md` (and `AGENTS.md` compatibility) | `skills/` (Agent Skills) | stdio | L2 | `packages/adapters/test/hosts.test.mjs` real-handshake test; transcript `ISS-M3-008:claude-code-l2` (§5.1) |
+| Codex CLI | `AGENTS.md` | To verify (no verified directory) | stdio | L0 | Fixture-home install verified (`hosts.test.mjs`); `codex mcp list` recognises the installed entry as enabled but performs no handshake; no skills surface |
+| Gemini CLI | `GEMINI.md` | To verify (extensions are a different format) | stdio | L0 | Fixture-home install only (`hosts.test.mjs`); the `gemini` binary is absent on the evidence machine |
 | Cursor | Rules/`AGENTS.md` | To verify | stdio | L0 | To verify |
 | GitHub Copilot | Copilot instructions | To verify | stdio (agent-dependent) | L0 | To verify |
 
@@ -92,8 +98,71 @@ Rules for updating the matrix:
 - A row moves up a level only with a reproducible command, host version and
   artifact in the internal evaluation log.
 - A host upgrade that breaks an adapter demotes the row and opens a risk
-  entry.
+  entry (§5.2).
 - "Supported" without a level and evidence is not allowed in any document.
+
+### 5.1 Recorded verification evidence
+
+Host versions come from `<binary> --version`; the environment is Linux
+x86_64. A host test that needs the binary skips when it is absent, so CI stays
+green without pretending to have run it.
+
+| Host | Host version | Level | Exact command | Transcript | Date | Environment |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | 2.1.337 (Claude Code) | L2 | `HOME=<fixture> XDG_CONFIG_HOME=<fixture>/.config PATH=<fixture>/bin:$PATH claude mcp list` (fixture project trusted; `<fixture>/bin/nuxt-skills` runs the real `nuxt-skills mcp`) | `ISS-M3-008:claude-code-l2` (`docs/internal/evidence/ISS-M3-008/claude-code-l2.jsonl`) | 2026-12-18 | Linux x86_64; Node 24.22.3 |
+| OpenCode | 2.4.3 | L1 | `opencode mcp list --standalone` (attempted with an isolated HOME) · `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the host command did not enumerate its own configured server | 2026-12-18 | Linux x86_64 |
+| Codex CLI | 0.167.2 | L0 | `codex mcp list` (isolated HOME) · `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the host lists the entry as enabled but opens no MCP session | 2026-12-18 | Linux x86_64 |
+| Gemini CLI | not installed | L0 | `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the binary is absent | 2026-12-18 | Linux x86_64 |
+
+Inline excerpt of the Claude Code transcript (direction is host → server):
+
+```text
+client -> server/discover                 (probe for a newer protocol revision)
+server -> error -32601 Method not found
+client -> initialize                     (protocolVersion 2025-11-25)
+server -> result serverInfo {name: "nuxt-skills", version: "0.0.0"}
+client -> notifications/initialized
+client -> tools/list
+server -> result tools [search_docs, get_doc, list_skills, list_sources, get_source, snapshot_info]
+```
+
+The `server/discover` probe is expected: the host offers a newer MCP
+revision first and falls back to `initialize` when the server does not
+implement it. The L2 claim rests on the initialize result and the tools/list
+result, both produced by the real server process started from the installed
+configuration.
+
+### 5.2 Demotion when a host upgrade breaks the flow
+
+The level is evidence, not a permanent label. When a host upgrade breaks a
+verified row, the row is demoted to L1 and a risk incident is opened:
+
+1. Reproduce with the host binary and an isolated `HOME`/`XDG_CONFIG_HOME`
+   fixture. Never run the host against the real configuration. The failure
+   transcript is the evidence.
+2. Run the host suite in `packages/adapters`; a broken handshake must fail
+   the test, not be skipped silently.
+3. Demote the row in `HOST_VERIFICATION`
+   (`packages/adapters/src/verification.ts`) to `L1`, keeping the historical
+   version, command and transcript fields and adding a note with the observed
+   version and date. `assertHostVerification` refuses any L2 claim without a
+   transcript and any L3 claim whose evidence is not an end-to-end agent run,
+   so re-promotion cannot be a one-line edit.
+4. Change the level in `capabilities.ts` too: the adapters suite asserts both
+   declarations are equal, so inflating one alone fails.
+5. Update the tables in §5 and §5.1: level L1, evidence "demoted from L2 on
+   <date>" and a link to the risk incident.
+6. Append an incident row to `RISK-009` in
+   `docs/internal/RISK-REGISTER.md` (host, evidence version, observed version,
+   failing command, transcript, mitigation) and an `E-00x` entry to
+   `docs/internal/EVALUATION-LOG.md`.
+7. Commit `docs/public`, `docs/internal` and the main repository (gitlinks),
+   then open a PR. Re-promotion requires a new transcript with the new host
+   version and an independent evaluation; it is never automatic.
+
+`demoteOnHostUpgrade()` implements steps 3 and 6 as data: it returns the
+demoted row plus the `RISK-009` entry, or `null` when the handshake still
+works. The adapters suite asserts both outcomes.
 
 ## 6. Router and instruction budget
 
@@ -128,8 +197,9 @@ touched. `plan` and `install --dry-run` write nothing, `install` is
 idempotent and reversible, and `--force` is required to replace unmanaged
 conflicting content. Codex CLI and Gemini CLI have no verified skills
 directory, so their skills surface is delivered through the instruction block.
-No real host has been driven end to end yet: the matrix stays at L1 at most
-until ISS-M3-008 records reproducible host evidence.
+Claude Code is the only host with L2 evidence (the real host loaded the
+installed MCP entry and completed initialize + tools/list); OpenCode, Codex CLI
+and Gemini CLI remain L0/L1 and L3 is not claimed. See §5.
 
 ## 8. Related documents
 

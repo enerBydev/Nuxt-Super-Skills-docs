@@ -743,7 +743,8 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
 - `detect` inspects the host paths with `lstat` and bounded reads and writes
   nothing. Per host it reports whether the host is present, whether
   `nuxt-skills` content is already installed, the evidenced capability level
-  (never above `L1` in this release) and every inspected path with its kind.
+  (from `HOST_VERIFICATION`: L2 for Claude Code after the real host handshake,
+  L0/L1 elsewhere) and every inspected path with its kind.
 - `plan` prints the install plan: every path (instruction file, MCP config,
   skill files, manifest and backups), the action per path, before/after
   SHA-256 and an exact unified diff. It writes nothing.
@@ -783,7 +784,9 @@ Limits and format rules:
   never touched.
 - Codex CLI and Gemini CLI have no verified skills directory, so they get
   the instruction block and MCP entry only.
-- No real host has been exercised end to end, so every row is at most L1
+- No host has been driven through an end-to-end agent turn, so L3 is never
+  claimed. Claude Code is L2 after loading the installed MCP entry and
+  completing initialize + tools/list; every other row is L0/L1
   (HARNESSES.md).
 - Codex TOML: only the exact `[mcp_servers.nuxt-skills]` header is managed.
   Any other spelling or structure that declares the same path is refused
