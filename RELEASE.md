@@ -56,7 +56,9 @@ Rules:
 2. `docs/public` and `docs/internal` changes are merged in their own repos.
 3. The orchestrator updates the main repository gitlinks to the merged docs
    commits (never to an unmerged branch tip).
-4. A release candidate is cut from `develop`; CI runs the full matrix.
+4. A release candidate is cut from `develop`; CI runs the full matrix: the
+   blocking Linux legs of `ci` (Node 22 and 24) and `docs`, plus the advisory
+   macOS and Windows legs, whose status is recorded in the release notes.
 5. Optional `staging` branch/environment is created on demand from the
    candidate; QA and host smoke tests run there.
 6. A release PR from `staging` (or `develop` for a trivial release) targets
