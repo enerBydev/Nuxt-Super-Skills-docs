@@ -430,9 +430,34 @@ full three-OS runtime execution remains unclaimed until a CI matrix exists.
   control, and the versioning rules allow a minor change to add only. The
   M2-001 structural validator `validateEnvelope` in
   `packages/cli/src/output.ts` remains the in-process schema guard.
-- MCP: `initialize`, `tools/list`, each `tools/call`, `resources/list` and
-  `resources/read` validate against the protocol schema and the project's
-  tool schemas.
+- MCP (M3-006, implemented): `packages/mcp/test/contract.test.mjs` is the
+  frozen wire contract. It spawns the built server over stdio through
+  `packages/mcp/test-support/contract-client.mjs` (a real newline-delimited
+  JSON-RPC client with id correlation, per-wait timeouts and guaranteed child
+  cleanup - never a protocol mock) and drives `initialize` for both supported
+  revisions (`2025-06-18` and `2025-11-25`: negotiated version, server
+  name/version and the exact capability surface), `tools/list`, every
+  `tools/call` with valid arguments (the arguments are validated against the
+  advertised input schema, the `structuredContent` against the frozen output),
+  `resources/list` and `resources/read` for every URI form with MIME type,
+  byte size, hash and provenance cross-checks. `packages/mcp/contracts/v1/protocol.schema.json`
+  is a real JSON Schema (draft 2020-12) document; `test-support/contract-schema.mjs`
+  implements exactly its keywords, and an unknown-keyword walk fails on a typo.
+  `contracts/v1/errors.json` freezes one executed case per error with its
+  exact JSON-RPC code and message (or tool error code) and `data` key set, and
+  `contracts/v1/inventory.json` records the `apiVersion` and a SHA-256 over
+  `{apiVersion, schema, errors}`. The change process is
+  `packages/mcp/CONTRACT-CHANGELOG.md`: change schema and code together, bump
+  `apiVersion` (minor additive, major breaking), add a changelog section, run
+  `UPDATE_MCP_CONTRACT=1 npm test -w @nuxt-skills/mcp` to write a review diff
+  under `reports/contract-review/` and fail, then rerun with
+  `ACCEPT_MCP_CONTRACT=1` after reviewing; `ACCEPT_MCP_CONTRACT=1` alone is a
+  usage error. The hash is recomputed from the edited documents, so after an
+  accepted update a deliberately loosened schema is caught only by the reviewed
+  diff and the pull request; the versioning rules allow a minor change to add
+  only. The suite also runs in-suite drift mutations (removed tool,
+  removed/renamed/undocumented field, changed error code) and byte-identical
+  repeats.
 - Registry: declarations and lock entries validate against one schema with
   explicit required fields (implemented in M1; see [API.md](API.md) §9).
 - Snapshot: manifest schema version, sorted source/unit entries, hash

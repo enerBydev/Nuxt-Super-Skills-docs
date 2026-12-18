@@ -196,8 +196,11 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   confined to the manifest. M3-004 fixes the isolation model: one server
   instance pins one snapshot, clients on that instance share it, and
   separate instances or processes are isolated; the stdio loop dispatches
-  one message at a time and responses correlate by JSON-RPC id. The CLI
-  reaches it through `nuxt-skills mcp`.
+  one message at a time and responses correlate by JSON-RPC id. M3-006
+  freezes the wire contract (initialize, tools, resources and error codes)
+  in `packages/mcp/contracts/v1/` with a reviewed `apiVersion` and the
+  change process of `packages/mcp/CONTRACT-CHANGELOG.md`. The CLI reaches it
+  through `nuxt-skills mcp`.
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 
