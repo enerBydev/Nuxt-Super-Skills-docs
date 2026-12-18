@@ -1,6 +1,8 @@
 # Release
 
-Status: process specified in M0; first release planned for M4.
+Status: process specified in M0; the manual packaging/provenance workflow is
+implemented in M4 (ISS-M4-002) and the first real release is planned for M4
+(ISS-M4-008). No package has been published to the npm registry yet.
 
 ## 1. Versioning
 
@@ -66,6 +68,72 @@ Rules:
 7. `main` is tagged, artifacts are published, and `develop` is synced back.
 8. `staging` is deleted.
 
+### 3.1 Release workflow (`.github/workflows/release.yml`, M4-002)
+
+The workflow is manual by design (`workflow_dispatch` only): a release is never
+triggered by a push. It has three inputs:
+
+| Input | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `version` | string | required | SemVer `MAJOR.MINOR.PATCH[-prerelease][+build]`; it must equal the root and every publishable `package.json` version, and every workspace dependency range |
+| `dry_run` | boolean | `true` | Validate, build, pack, checksum and attest, but never publish |
+| `publish` | boolean | `false` | Explicit publish request; it is ignored unless `dry_run` is `false`, the ref is `main` and the protected environment approves |
+
+Two jobs with least privilege:
+
+| Job | When | Permissions | What it does |
+| --- | --- | --- | --- |
+| `package` | always | `contents: read`, `id-token: write`, `attestations: write` | Refuses contradictory inputs and a dirty tree (`git status --porcelain` must be empty), runs `npm ci`, builds, runs the release check, attests provenance and uploads the artifact |
+| `publish` | `!inputs.dry_run && inputs.publish` | `contents: read`, `id-token: write` | Refuses any ref but `main`, requires the annotated tag `v<version>` at the published commit, downloads the artifact, re-checks `SHA256SUMS`, the packed versions and `PUBLISH-ORDER`, verifies the attestation with `gh attestation verify`, requires npm >= 11.5.1 and publishes each tarball |
+
+The packaging job runs the same code as the local check:
+
+```bash
+npm ci
+npm run build
+node scripts/release-check.mjs --version "$VERSION" --artifacts-dir "$RUNNER_TEMP/release-artifacts"
+```
+
+`scripts/release-check.mjs` validates the SemVer version and package metadata
+(`files`, `exports`, `engines`, public access and internal dependency ranges),
+refuses a dirty worktree, packs every publishable workspace package with
+`npm pack` (offline, no install scripts), writes `SHA256SUMS` and
+`PUBLISH-ORDER`, and proves the checksum file matches the tarballs byte for
+byte. Its tests are `test/release-check.test.mjs` and
+`test/release-policy.test.mjs`.
+
+Artifact contents: one `.tgz` per publishable package, `SHA256SUMS` (over the
+tarballs), `PUBLISH-ORDER` (dependency-first) and `provenance.intoto.jsonl`
+(the attestation bundle). Build provenance uses
+`actions/attest-build-provenance` pinned by commit SHA, with the tarballs and
+`SHA256SUMS` as subjects; the bundle is kept with the artifact and the
+attestation is also stored by GitHub. The publish job verifies every tarball
+against that stored attestation. On a real publish, npm trusted publishing
+generates registry provenance from the same OIDC identity.
+
+Authentication is npm trusted publishing (GitHub Actions OIDC): the publish
+job requests `id-token: write` and never reads `NODE_AUTH_TOKEN`, an npm token
+or a repository secret. The npm trusted publisher must be configured for each
+package on npmjs.com, and the `npm-release` environment must require reviewers
+(and should restrict deployments to `main`); both are remote repository
+settings, not files.
+
+Exact limitations:
+
+- The workflow has not run on GitHub Actions yet. The dry run is verified
+  locally; the publish path is unexecuted until the first real release.
+- The publish path assumes the `v<version>` annotated tag exists at `main`'s
+  HEAD, as the release flow in section 3 requires.
+- Attestations require the repository attestation setting and a public
+  repository; the permission can fail closed without it.
+- npm has no transactional multi-package publish. If one package fails, the
+  already-published ones stay; recovery is a fixed version (or the documented
+  npm unpublish window), never a silent rebuild.
+- The macOS and Windows legs remain advisory; a release is cut from Linux
+  evidence only.
+- The environment protection, trusted publisher and repository attestation
+  settings are maintained outside this repository.
+
 ## 4. Release checklist
 
 | Step | Owner | Evidence |
@@ -85,9 +153,14 @@ Rules:
 
 ## 5. Artifacts
 
-- npm tarballs for `core`, `cli`, `mcp`, `adapters` and content.
-- `SHA256SUMS` for every artifact.
-- Build provenance (npm provenance or an equivalent attestation).
+- npm tarballs for `core`, `cli`, `mcp`, `adapters` and content. All four
+  packages are publishable: the CLI depends on the other three, so publishing
+  it alone would leave an uninstallable package.
+- `SHA256SUMS` for every tarball, verified byte for byte before publishing.
+- `PUBLISH-ORDER` (dependency-first) used by the publish job.
+- Build provenance: an attestation bundle (`provenance.intoto.jsonl`)
+  generated by `actions/attest-build-provenance`, plus registry provenance
+  from npm trusted publishing on a real publish.
 - `CHANGELOG.md` entry and public docs at the released version.
 - Recorded snapshot ID and source registry lock hash.
 
@@ -123,7 +196,12 @@ emergency does not waive tests or the two-agent loop.
 - Annotated tags with the version and snapshot ID in the message.
 - No release from a dirty worktree.
 - No artifact rebuilt from a different commit than the tag.
-- No secret in any artifact; the packaging step scans for it.
+- No secret in any artifact: only allowlisted build output is packed, and
+  the documentation audit scans the repository text for high-confidence
+  secret patterns.
+- No stored registry token: publishing authenticates with OIDC trusted
+  publishing only. `.npmrc` carries reproducibility settings, never a
+  credential.
 
 ## 10. Related documents
 
