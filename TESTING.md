@@ -287,8 +287,13 @@ Per package:
   The host runs only against an isolated `HOME`/`XDG_CONFIG_HOME` fixture in the
   sandbox, the real host configuration is fingerprinted before and after to
   prove it is never written, and a shim records the JSON-RPC transcript so the
-  test asserts `initialize` + `tools/list` against the real MCP server. The
-  test skips when the binary is absent.
+  test asserts `initialize` + `tools/list` against the real MCP server
+  (`protocolVersion` pinned to the negotiated 2025-11-25). Inherited host
+  configuration variables (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `GEMINI_*`,
+  `OPENCODE_CONFIG*`) are stripped from the host environment and the guard
+  rejects any that would point outside the fixture; a regression sets
+  `CLAUDE_CONFIG_DIR` to a temporary directory and proves the host never writes
+  there. The test skips when the binary is absent.
 
 Properties worth testing with generated cases:
 
