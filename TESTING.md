@@ -19,9 +19,12 @@ M3-004 adds the MCP determinism and isolation suite: byte-identical repeats
 within and across processes, one pinned snapshot per server, four concurrent
 requests and JSON-RPC correlation by id.
 The M0 documentation
-audit and its tests remain in the main repository, and the `docs` GitHub
-Actions workflow runs everything on Node 22. Further runtime test suites are
-planned for M1–M4.
+audit and its tests remain in the main repository. Two GitHub Actions
+workflows run the suite: `docs` (the public documentation audit and the
+toolchain on Node 22) and `ci` (a Linux, macOS and Windows matrix on Node 22,
+plus Node 24 on Linux, that runs typecheck, lint, the unit/integration suites,
+the contract, determinism and security suites, the public audit and a coverage
+artifact). Only the Linux legs are a support claim today; see §3.
 
 ## 1. Principles
 
@@ -104,8 +107,53 @@ In this public-only environment `npm test` skips exactly one test: the
 integration test that requires `docs/internal`. The skip is intentional and
 reported, not silent.
 
-Later CI stages add determinism, security and host-matrix jobs. They do not
-change the rule that the public workflow never reads the private documentation.
+### Quality matrix (`ci.yml`, M4-001)
+
+`.github/workflows/ci.yml` runs on every pull request and push to `main` and
+`develop`, and on demand. It uses the same public-only checkout: the
+`actions/checkout` step fetches no submodule, only `docs/public` is
+initialized (over HTTPS) and the workflow asserts that `docs/internal` is
+absent.
+
+| Leg | OS | Node | Status |
+| --- | --- | --- | --- |
+| 1 | Ubuntu | 22 | Blocking; collects the coverage artifact |
+| 2 | Ubuntu | 24 | Blocking |
+| 3 | macOS | 22 | Advisory |
+| 4 | Windows | 22 | Advisory |
+
+Each leg runs `npm ci`, the engine contract, build, typecheck, lint,
+`npm test` (unit and integration), the contract suites
+(`packages/cli/test/contract.test.mjs`,
+`packages/mcp/test/contract.test.mjs`), the determinism suites
+(`packages/core/test/determinism.test.mjs`,
+`packages/mcp/test/determinism.test.mjs`), the security suites
+(`packages/core/test/security.test.mjs`, `packages/mcp/test/security.test.mjs`)
+and `npm run docs:audit:public` against the checked-out public documentation.
+
+Platform claims, stated exactly:
+
+- **Linux: executed.** The full suite runs locally and on the Ubuntu runner.
+  The coverage leg runs `node --test --experimental-test-coverage` after
+  probing that the runner supports it, and uploads `coverage/coverage.txt` with
+  a SHA-pinned `actions/upload-artifact`. The probe makes the artifact
+  optional; it never hides a failing test.
+- **macOS: reasoned, not executed.** The filesystem semantics are POSIX like
+  Linux, but no macOS runner has executed the suite yet. The leg is advisory
+  and its check name says so.
+- **Windows: reasoned, not executed.** Path serialization is POSIX-normalized
+  and covered by `path.win32` unit tests, but the suite still uses POSIX-only
+  primitives: FIFO cases are skipped with a reason (Windows has no FIFOs) and
+  Unix permission-mode assertions have not been triaged yet. The leg is
+  advisory and its check name says so.
+
+Advisory means `continue-on-error: ${{ matrix.advisory }}`: the leg runs the
+same commands and its log is evidence, but it is not a support claim and does
+not block the pull request. It becomes blocking only after its first run is
+triaged and every remaining skip has a documented reason. `fail-fast: false`
+keeps one red leg from hiding the others, and the concurrency group
+`ci-<workflow>-<ref>` with `cancel-in-progress: true` cancels a superseded run
+instead of letting it compete for runners.
 
 ## 4. Unit tests
 
@@ -436,11 +484,12 @@ Platform matrix for this test:
 | --- | --- |
 | Linux | Executed: the full packaging test, including the installed bin and a home directory whose name contains a literal backslash. |
 | Windows | Reasoned, not executed: `toPosixPath` is unit-tested with `path.win32` inputs (drive letters, UNC, mixed separators) and a static scan proves no CLI serialization site uses `path.sep` or a native separator literal. The install and bin shim code paths are written for Windows (`.cmd` + shell) but have not run there. |
-| macOS | Reasoned, not executed: POSIX paths and the same Linux-executed code paths; no macOS runner is available in this repository. |
+| macOS | Reasoned, not executed: POSIX paths and the same Linux-executed code paths; the `ci` matrix defines a macOS leg, advisory until it executes (see §3). |
 
 The executed evidence is Linux-only (Node 22 and 24). REQ-NF-005's serialized
-path normalization is covered on Linux and by the Windows-branch unit checks;
-full three-OS runtime execution remains unclaimed until a CI matrix exists.
+path normalization is covered on Linux and by the Windows-branch unit checks.
+The `ci` matrix now defines macOS and Windows legs, but they are advisory and
+have not executed yet: full three-OS runtime execution is still unclaimed.
 
 ## 6. Contract tests
 
@@ -586,8 +635,9 @@ Golden fixtures and the update protocol:
 
 Limitations:
 
-- Runtime evidence is Linux-only (local Linux and the Ubuntu CI runner).
-  Path handling is POSIX-first; Windows is not claimed as tested.
+- Runtime evidence is Linux-only (local Linux and the Ubuntu CI runner)
+  until the advisory macOS and Windows legs of `ci` execute. Path handling is
+  POSIX-first; Windows is not claimed as tested.
 - The file-order scenario proves independence from creation order by
   rewriting the corpus in a different order on the host filesystem. It cannot
   force every possible directory enumeration order; the suite guards that the
@@ -638,7 +688,8 @@ Limitations:
   API; stdio responses are in request order.
 - The search index is built per call (no cache), which keeps request
   isolation trivial but repeats work.
-- Runtime evidence is Linux-only, as everywhere else in this repository.
+- Runtime evidence is Linux-only until the advisory macOS and Windows CI
+  legs execute, as everywhere else in this repository.
 
 ## 9. Security tests
 
@@ -664,7 +715,7 @@ Limitations:
 
 Limits are exact and fail closed: a document at 256 KiB is accepted and one byte more is rejected; frontmatter stops at 16 KiB or 128 lines; registry at 256 KiB, lockfile at 1 MiB, manifest at 8 MiB, session at 64 KiB and tokenizer input at 1 MiB UTF-16 code units; paths are limited to 512 characters and 64 source IDs per unit. JSON nesting is 32 levels in general, 16 for the registry and index.
 
-Known limitations: Unix socket paths are limited by the operating system, so the suite binds them in a short directory and moves the entry into place; hardlinks are indistinguishable from regular files; a concurrent local attacker that can replace a parent directory between the component walk and the read is outside the threat model (Node exposes no `openat`); Windows and macOS runtime behavior is not exercised by the Linux CI. Content is inert data, not a sanitizer: a host that renders Markdown as HTML must sanitize it itself.
+Known limitations: Unix socket paths are limited by the operating system, so the suite binds them in a short directory and moves the entry into place; hardlinks are indistinguishable from regular files; a concurrent local attacker that can replace a parent directory between the component walk and the read is outside the threat model (Node exposes no `openat`); Windows and macOS runtime behavior is not yet exercised: the `ci` matrix includes advisory legs for both (see §3). Content is inert data, not a sanitizer: a host that renders Markdown as HTML must sanitize it itself.
 
 Fake secrets are constructed at test time and never resemble a live credential.
 
@@ -702,7 +753,9 @@ measured. The policy is:
    waived.
 
 The detailed gate table lives in the internal quality-gates document; public
-release notes summarize what passed.
+release notes summarize what passed. `ci` publishes the measured coverage as an
+artifact on the Linux Node 22 leg; no numeric threshold is asserted before the
+baseline is recorded.
 
 ## 12. Commands
 
@@ -725,6 +778,7 @@ npm run docs:audit:strict             # requires docs/internal
 node scripts/build-snapshot.mjs      # immutable fixture snapshot -> snapshots/
 node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
 node scripts/verify-engines.mjs      # Node >=22 engine policy
+node --test --experimental-test-coverage   # same suite with the coverage table (CI artifact)
 ```
 
 The determinism suite has no separate script: it runs inside

@@ -296,7 +296,9 @@ QueryResult
 
 IDs are content-derived where possible. Paths are repository-relative and
 POSIX-normalized in every serialized structure, independent of the host
-operating system.
+operating system. The quality matrix in `ci` targets Linux, macOS and
+Windows; only Linux is a support claim until the advisory macOS and Windows
+legs are triaged (see [TESTING.md](TESTING.md) §3).
 
 ## 6. Primary flows
 
