@@ -792,10 +792,12 @@ Limits and format rules:
   escaped spelling is attributed to the real path), extra spaces, a trailing
   comment on the header, dotted keys, inline tables, child tables and arrays
   of tables. Multi-line values (arrays, inline tables and `"""`/`'''`
-  strings) are tracked as values, never mistaken for headers or keys. The
-  merged TOML is scanned again and refused if it would declare a path twice.
-- JSON/JSONC: comments and trailing commas are preserved, and a leading UTF-8
-  BOM is preserved. The MCP entry is inserted textually, so an entry replaced
+  strings) are tracked as values, never mistaken for headers or keys, and a
+  value still open at the end of the document is refused: merging into it
+  would make the appended table part of the value. The merged TOML is
+  scanned again and refused if it would declare a path twice.
+- JSON/JSONC (and TOML): comments, trailing commas and a leading UTF-8 BOM
+  are preserved. The MCP entry is inserted textually, so an entry replaced
   by `--force` loses the comments inside that entry.
 - The plan diff is a valid unified diff with one hunk per file (common prefix
   and suffix trimmed, three context lines) and the standard

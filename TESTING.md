@@ -274,7 +274,10 @@ Per package:
   real path and refused, multi-line arrays, inline tables and `"""`/`'''`
   strings are preserved while the managed table is still merged once and
   uninstalled byte-exactly, and a new file follows the umask while a replaced
-  file keeps its exact mode.
+  file keeps its exact mode. Round 3 adds: an unclosed multi-line array,
+  inline table, `"""` or `'''` value is refused on install and on a second
+  install with the file untouched, and a force replacement keeps a leading
+  UTF-8 BOM.
 
 Properties worth testing with generated cases:
 
