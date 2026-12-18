@@ -1169,10 +1169,14 @@ with a migration note. Error codes are never repurposed, and a deprecated tool
 stays in `tools/list` until it is removed.
 
 Both supported revisions (`2025-06-18` and `2025-11-25`) are promised the
-same contract: `initialize` echoes the requested revision, any other revision
-is `-32001` with the supported list, and the contract suite validates the
-surface under each. Supporting a new revision is a minor change; dropping one
-is major.
+same contract: `initialize` echoes the requested revision and any other
+revision is `-32001` with the supported list. Under each revision the
+contract suite executes `initialize`, `tools/list`, every `tools/call` (all
+six tools), `resources/list` and `resources/read` of every URI form. The
+schema's `x-revision-coverage` extension records that claim and the suite
+asserts its executed coverage equals it, so the documented promise cannot
+drift from the tests. Supporting a new revision is a minor change; dropping
+one is major.
 
 ## 6. Determinism of API output
 

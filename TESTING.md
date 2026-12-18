@@ -434,13 +434,15 @@ full three-OS runtime execution remains unclaimed until a CI matrix exists.
   frozen wire contract. It spawns the built server over stdio through
   `packages/mcp/test-support/contract-client.mjs` (a real newline-delimited
   JSON-RPC client with id correlation, per-wait timeouts and guaranteed child
-  cleanup - never a protocol mock) and drives `initialize` for both supported
-  revisions (`2025-06-18` and `2025-11-25`: negotiated version, server
-  name/version and the exact capability surface), `tools/list`, every
+  cleanup - never a protocol mock). Under both supported revisions
+  (`2025-06-18` and `2025-11-25`) it drives `initialize` (negotiated version,
+  server name/version and the exact capability surface), `tools/list`, every
   `tools/call` with valid arguments (the arguments are validated against the
   advertised input schema, the `structuredContent` against the frozen output),
-  `resources/list` and `resources/read` for every URI form with MIME type,
-  byte size, hash and provenance cross-checks. `packages/mcp/contracts/v1/protocol.schema.json`
+  and `resources/list` plus `resources/read` for every URI form with MIME
+  type, byte size, hash and provenance cross-checks. The schema's
+  `x-revision-coverage` extension records the per-revision claim and a final
+  regression asserts the executed coverage equals it. `packages/mcp/contracts/v1/protocol.schema.json`
   is a real JSON Schema (draft 2020-12) document; `test-support/contract-schema.mjs`
   implements exactly its keywords, and an unknown-keyword walk fails on a typo.
   `contracts/v1/errors.json` freezes one executed case per error with its
