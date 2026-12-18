@@ -148,6 +148,56 @@ Exact limitations:
 - The environment protection, trusted publisher and repository attestation
   settings are maintained outside this repository.
 
+### 3.2 Staging workflow (`.github/workflows/staging.yml`, M4-003)
+
+Staging is a temporary branch, not a permanent environment:
+`staging/<12-hex-candidate-sha>` is created on demand from a release
+candidate, smoked, and deleted after the promotion decision. The workflow is
+manual (`workflow_dispatch` only) and every write is guarded.
+
+| Input | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `candidate` | string | required | Full 40-hex lowercase commit SHA or an existing release tag. It must resolve to an existing commit in `main`/`develop` history (or be an exact `v*` tag commit). Abbreviated SHAs and branch names, including issue-work branches, are refused. |
+| `action` | choice | `create` | `create`, `smoke` or `teardown`. |
+| `promotion` | choice | `none` | Teardown decision: `promote` or `reject`. |
+| `decision_notes` | string | empty | Reason recorded in the run summary; required when `promotion=reject`. |
+
+Lifecycle:
+
+1. `create` resolves the candidate, computes `staging/<12-hex>` and pushes
+   exactly `refs/heads/staging/<12-hex>` from that commit. It refuses when the
+   branch already exists.
+2. `smoke` checks out that branch, binds `HEAD` to the candidate, builds, and
+   runs the CLI `--version`/`--help`, `adapter detect` in a fixture `HOME`
+   (never the user's configuration), the MCP `initialize` + `tools/list`
+   handshake over stdio and the fast policy tests.
+3. `teardown` requires `promotion=promote` or `promotion=reject`, records the
+   decision in the run summary, deletes only the matching branch and verifies
+   with `git ls-remote` that it is gone. Promotion to `main` is out of scope:
+   the release PR/orchestrator performs it. Rejection requires the reason in
+   `decision_notes`.
+
+Jobs and permissions: the resolution and smoke jobs have `contents: read`;
+`create` and `teardown` have `contents: write` because they push or delete
+the staging branch. That is the only write permission in the workflow. Both
+write jobs repeat the same guard: the destination refspec must match
+`refs/heads/staging/<12-hex>`, and a `main`/`develop` target (or a bare
+`staging`) is refused before `git push`. Concurrency is grouped per candidate
+and never cancels an in-flight staging run.
+
+Limitations:
+
+- No staging branch exists remotely today and the workflow has not run on
+  GitHub. Its first real create → smoke → teardown run happens after it lands;
+  the static policy test, the parsed YAML and the local shell self-test are the
+  evidence so far.
+- A tag and the SHA it points to are different concurrency keys even though
+  they resolve to the same staging branch. The branch-exists check in
+  `create` and the branch-tip check in `teardown` fail closed instead of
+  clobbering a concurrent run.
+- Staging is a branch, not a deployed environment: it runs CI and host smoke
+  tests; it does not serve the release.
+
 ## 4. Release checklist
 
 | Step | Owner | Evidence |
