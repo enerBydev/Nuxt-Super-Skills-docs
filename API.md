@@ -1131,6 +1131,53 @@ A request-derived name quoted by an error is bounded (see §5.4), so an error
 never echoes a whole request line back. Notifications never receive a
 response, not even an error response. A response sent by the client is
 ignored because the server sends no requests of its own.
+
+### 5.6 Contract, compatibility and deprecation (M3-006, implemented)
+
+The host-facing MCP surface is frozen in `packages/mcp/contracts/v1/`:
+
+- `protocol.schema.json` is a real JSON Schema (draft 2020-12) document for the
+  `initialize` result (server name/version, negotiated revision and the exact
+  capability surface), the `tools/list` inventory with every input schema
+  property, bound and required list, the `structuredContent` of every tool, the
+  `resources/list` descriptor and the `resources/read` content of every URI
+  form (MIME type, size, hash and provenance), and the JSON-RPC error response.
+- `errors.json` freezes the executed error table: one case per frozen failure
+  with its exact JSON-RPC code and message (or the tool error code inside an
+  `isError` result) and the exact `data` key set.
+- `inventory.json` records the reviewed `apiVersion` and a SHA-256 over the
+  schema and the error table.
+
+`packages/mcp/test/contract.test.mjs` drives the built server over stdio - a
+real client process, never a protocol mock - and validates every
+`initialize`, `tools/list`, `tools/call` (all six tools with valid
+arguments), `resources/list` and `resources/read` response against the
+schema. Removing a tool, removing or renaming a field, adding an undocumented
+field or changing an error code fails the contract.
+
+`apiVersion` follows SemVer and is independent of the `@nuxt-skills/mcp`
+package version and of the negotiated protocol revision: a patch is wording
+only, a minor is an additive change (a new tool, optional field, resource
+authority, error code or protocol revision), and a major removes or renames
+anything, changes a type or requiredness, or changes a code or the capability
+surface. The full policy, the deprecation process and the reviewed
+`UPDATE_MCP_CONTRACT`/`ACCEPT_MCP_CONTRACT` change protocol are in
+`packages/mcp/CONTRACT-CHANGELOG.md`: a deprecated tool, resource form, field
+or error code is announced in a minor release with its replacement, keeps
+working for at least one minor release, and is removed only in the next major
+with a migration note. Error codes are never repurposed, and a deprecated tool
+stays in `tools/list` until it is removed.
+
+Both supported revisions (`2025-06-18` and `2025-11-25`) are promised the
+same contract: `initialize` echoes the requested revision and any other
+revision is `-32001` with the supported list. Under each revision the
+contract suite executes `initialize`, `tools/list`, every `tools/call` (all
+six tools), `resources/list` and `resources/read` of every URI form. The
+schema's `x-revision-coverage` extension records that claim and the suite
+asserts its executed coverage equals it, so the documented promise cannot
+drift from the tests. Supporting a new revision is a minor change; dropping
+one is major.
+
 ## 6. Determinism of API output
 
 - JSON fields in fixed order; no timestamps, hostnames, absolute paths or
@@ -1185,6 +1232,15 @@ ignored because the server sends no requests of its own.
   recomputed from the edited documents, a loosened schema is not detected
   mechanically after the update is accepted: the reviewed diff and the pull
   request are the control, and a minor version may only add.
+- The MCP contract has its own `apiVersion` in
+  `packages/mcp/contracts/v1/inventory.json`, independent from the MCP
+  package version and from the negotiated protocol revision. Adding an
+  optional field, a tool, a resource authority, an error code inside an
+  existing class or a supported protocol revision is minor; removing or
+  renaming a tool, resource form or field, changing a type or requiredness,
+  or changing a JSON-RPC code, an existing error code or the capability
+  surface is major with a migration note. The change process is
+  `packages/mcp/CONTRACT-CHANGELOG.md` and the deprecation policy is in §5.6.
 - Snapshot schema versions are independent from package versions and are
   recorded in every manifest.
 

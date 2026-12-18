@@ -20,8 +20,8 @@ been verified.
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and non-functional requirements with verifiable criteria |
 | [PROVENANCE.md](PROVENANCE.md) | Source records, hashing, licensing and untrusted-content model |
 | [HARNESSES.md](HARNESSES.md) | Agent Skills, AGENTS.md, adapter strategy and host matrix |
-| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the implemented CLI skeleton contract, the planned CLI commands and the planned MCP tools/resources, schemas and exit codes |
-| [TESTING.md](TESTING.md) | Test pyramid, determinism, security, host and fixture strategy |
+| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the implemented CLI skeleton contract, the implemented CLI commands, and the implemented MCP tools, resources and frozen contract (compatibility and deprecation policy in §5.6), schemas and exit codes |
+| [TESTING.md](TESTING.md) | Test pyramid, contract suites (CLI and MCP), determinism, security, host and fixture strategy |
 | [OBSERVABILITY.md](OBSERVABILITY.md) | What is monitored, measured, traced, observed and tested |
 | [RELEASE.md](RELEASE.md) | Branch topology, staging, snapshots, promotion and rollback |
 | [FILE-MANIFEST.md](FILE-MANIFEST.md) | Every file in this repository with purpose and verification |
