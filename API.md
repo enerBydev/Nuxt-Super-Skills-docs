@@ -762,7 +762,10 @@ the M3-001 server; The server pins the session snapshot once at startup (M3-002)
   before the LF is tolerated and stripped, a final line at EOF may omit the
   LF, and empty or whitespace-only lines are ignored. JSON-RPC batches (a
   top-level array) are not part of MCP and are rejected with one `-32600`
-  response.
+  response. The byte bound is checked before the depth bound, and the depth
+  bound is scanned on the raw line before JSON parsing, so an over-deep line
+  is rejected before anything is allocated and a line that is both over-deep
+  and malformed is `REQUEST_TOO_DEEP`, never a crash.
 - Supported protocol revisions: `2025-06-18` and `2025-11-25`.
   `initialize` echoes the requested revision when it is supported. Any
   other revision returns JSON-RPC error `-32001`
@@ -800,16 +803,21 @@ the M3-001 server; The server pins the session snapshot once at startup (M3-002)
   protocol output is produced and it exits 1. A second signal terminates
   immediately and a transport failure exits 1. A handler that ignores the
   abort and keeps its own referenced timers can delay the actual process
-  exit even though the server has stopped; M3-005 owns that hardening.
+  exit even though the server has stopped; the server cannot preempt
+  arbitrary handler code, so this remains a documented limitation (M3-005
+  pins the guarantees it can make: zero in-flight requests and no late
+  response).
 - Lifecycle ordering (`initialize` first, `notifications/initialized`
   before normal operation) is not enforced: each valid method is answered
-  independently. M3-004/M3-005 may harden it.
+  independently. This remains a documented limitation.
 - Known limitations: `JSON.parse` keeps the last value of a duplicated JSON
   member and the server never merges untrusted objects, so a duplicate can
   only select one bounded value; a handler that ignores its abort signal may
-  keep running after `TIMEOUT` until M3-005 hardens cancellation; there is no
-  idle read timeout (the host owns the pipe lifetime), so a client that never
-  sends a newline keeps the process waiting with a bounded buffer.
+  keep running after `TIMEOUT` - the response is already sent, the in-flight
+  count is back to zero and no late response is written, but the handler
+  itself cannot be preempted; there is no idle read timeout (the host owns
+  the pipe lifetime), so a client that never sends a newline keeps the
+  process waiting with a bounded buffer.
 
 ### 5.2 Tools (M3-002, implemented)
 
@@ -1076,6 +1084,13 @@ tool limits mirror the core contracts in
 `packages/mcp/src/tools/context.ts`; they may only change with a documented
 compatibility note.
 
+Echoes are separately bounded, never verbatim: a resource URI in an error to
+256 UTF-16 code units (`MAX_ECHOED_URI_LENGTH`), a request-controlled unknown
+member name to 128 (`MAX_ECHOED_NAME_LENGTH`) - whether it is a member of
+`params` or of a tool's `arguments` - and a stderr diagnostic line to 512.
+Every truncation happens on a code-point boundary, so no echo ends in half of
+a surrogate pair, and it is marked with `…`.
+
 ### 5.5 JSON-RPC error mapping (M3-001, implemented)
 
 Every response has the fixed field order `jsonrpc`, `id`, then `result` or
@@ -1112,9 +1127,10 @@ trace, a host path or a secret.
 `-32001`, `-32002` and `-32003` and leaves the rest free. A request id is
 echoed whenever it is a non-empty string of at most 128 code units or a
 finite number; an error that cannot attribute the message uses `id: null`.
-Notifications never receive a response, not even an error response. A
-response sent by the client is ignored because the server sends no requests
-of its own.
+A request-derived name quoted by an error is bounded (see §5.4), so an error
+never echoes a whole request line back. Notifications never receive a
+response, not even an error response. A response sent by the client is
+ignored because the server sends no requests of its own.
 ## 6. Determinism of API output
 
 - JSON fields in fixed order; no timestamps, hostnames, absolute paths or
