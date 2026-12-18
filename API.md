@@ -7,10 +7,11 @@ and inverted index (section 12), query parsing and BM25 ranking (section 13),
 token-budget packing (section 14) and provenance resolution and citations
 (section 15) are implemented and tested. The CLI global surface (argument
 parsing, help, version, JSON envelope and exit codes, section 4.0) and its M2
-commands (sections 4.1–4.9) are implemented and tested, as is the MCP server
-skeleton (sections 4.11 and 5). The `adapter` command (section 4.10) and the
-MCP tools and resources (sections 5.2–5.3) remain planned; those sections are
-the contract until their issues land and update them with verified behavior.
+commands (sections 4.1–4.9) and the `adapter` command (section 4.10) are
+implemented and tested, as is the MCP server (sections 4.11 and 5). Every
+command in section 4 is now implemented; the MCP tools and resources
+(sections 5.2–5.3) are documented by the frozen contract of
+`packages/mcp/contracts/v1/`.
 
 ## 1. Conventions
 
@@ -19,8 +20,9 @@ the contract until their issues land and update them with verified behavior.
 - Output is UTF-8. Human output goes to stdout; diagnostics and logs go to
   stderr.
 - `--json` emits one JSON document with a stable schema and no timestamps,
-  absolute paths or host-specific values. `init` is the documented
-  exception: its purpose is to report the resolved paths it wrote (§4.1).
+  absolute paths or host-specific values. `init` and `adapter` are the
+  documented exceptions: their purpose is to report the resolved paths they
+  read or wrote (§4.1, §4.10).
 - Global options: `--home <dir>`, `--config <path>`, `--snapshot <id>`,
   `--json`, `--quiet`, `--no-color`, `--help`, `--version`.
 - Configuration precedence: command line, environment
@@ -723,19 +725,87 @@ also marked `remediationExecutable: false`. Every problem ID is enumerated by
 `DOCTOR_PROBLEM_IDS` and covered by a table-driven test that constructs the
 environment and executes the remediation unless it is marked non-executable.
 
-### 4.10 `adapter`
+### 4.10 `adapter` (M3-007, implemented)
 
 ```text
-nuxt-skills adapter detect [--json]
+nuxt-skills adapter detect [--host <name>] [--json]
 nuxt-skills adapter plan <host> [--json]
 nuxt-skills adapter install <host> [--dry-run] [--force] [--json]
 nuxt-skills adapter uninstall <host> [--json]
 ```
 
-Detects a host without writing, prints the planned paths and diffs, then
-merges skills, instruction blocks and MCP configuration idempotently. An
-unmanaged collision is refused unless `--force` is explicit. Uninstall
-restores the recorded original content.
+`<host>` is one of `opencode`, `claude-code`, `codex` or `gemini-cli`.
+`--host <name>` may replace the positional host (for `detect` it filters the
+report); giving both with different values is exit 2. The command is offline
+and only touches the host's user-level configuration and the adapter state
+below the Nuxt Skills home (`<home>/adapters/<host>/`).
+
+- `detect` inspects the host paths with `lstat` and bounded reads and writes
+  nothing. Per host it reports whether the host is present, whether
+  `nuxt-skills` content is already installed, the evidenced capability level
+  (never above `L1` in this release) and every inspected path with its kind.
+- `plan` prints the install plan: every path (instruction file, MCP config,
+  skill files, manifest and backups), the action per path, before/after
+  SHA-256 and an exact unified diff. It writes nothing.
+- `install` performs that plan: the instruction block is merged between
+  versioned markers, the MCP entry is merged into the host document
+  (JSON/JSONC or TOML) and skill directories are copied. It is idempotent
+  (a second install changes no byte), atomic (temporary file, fsync, rename)
+  and reversible (original bytes are backed up under
+  `<home>/adapters/<host>/files/<sha256>.orig`). An unmanaged collision is
+  refused with exit 2 unless `--force`; `--force` replaces only the
+  conflicting managed entry and still keeps the original backup.
+  `--dry-run` writes nothing and returns the install data with
+  `action: "install"`, `dryRun: true`, `installed: false` and
+  `alreadyInstalled` equal to `upToDate` (it is the install plan, not the
+  `plan` subcommand's envelope). A failed write rolls back every file
+  written by that run.
+- `uninstall` restores the backed-up bytes exactly (content and mode) and
+  removes the manifest, backups and directories the install created (when
+  empty). If an installed file changed since install, it refuses with exit 4.
+
+Every subcommand emits the same data object with fixed field order:
+`action`, `host`, `operation`, `dryRun`, `force`, `stateDirectory`,
+`requiresForce`, `blocked`, `upToDate`, `skills`, `files`, `collisions`,
+`hosts`, `installed`, `alreadyInstalled`, `uninstalled`. Fields that do not
+apply are `null` or empty arrays. `files[]` entries are
+`{path, role, action, beforeSha256, afterSha256, diff, note}`.
+
+Exit codes: 2 for invalid arguments, an unknown host and an unmanaged
+collision; 3 when `uninstall` finds no manifest; 4 for install or uninstall
+drift, and for a symlinked, special, oversized, non-UTF-8 or tampered
+host/state file; 1 for a write or rollback failure. 5 and 6 are not
+reachable.
+
+Limits and format rules:
+
+- Only user-level configuration is managed; project instruction files are
+  never touched.
+- Codex CLI and Gemini CLI have no verified skills directory, so they get
+  the instruction block and MCP entry only.
+- No real host has been exercised end to end, so every row is at most L1
+  (HARNESSES.md).
+- Codex TOML: only the exact `[mcp_servers.nuxt-skills]` header is managed.
+  Any other spelling or structure that declares the same path is refused
+  even with `--force`, because rewriting it could not be done safely:
+  quoted segments (basic-string escapes such as `\u002D` are decoded, so an
+  escaped spelling is attributed to the real path), extra spaces, a trailing
+  comment on the header, dotted keys, inline tables, child tables and arrays
+  of tables. Multi-line values (arrays, inline tables and `"""`/`'''`
+  strings) are tracked as values, never mistaken for headers or keys, and a
+  value still open at the end of the document is refused: merging into it
+  would make the appended table part of the value. The merged TOML is
+  scanned again and refused if it would declare a path twice.
+- JSON/JSONC (and TOML): comments, trailing commas and a leading UTF-8 BOM
+  are preserved. The MCP entry is inserted textually, so an entry replaced
+  by `--force` loses the comments inside that entry.
+- The plan diff is a valid unified diff with one hunk per file (common prefix
+  and suffix trimmed, three context lines) and the standard
+  `\ No newline at end of file` marker; it is exact but not a minimal edit
+  script.
+- File modes: a replaced file keeps its recorded mode exactly (independent of
+  the process umask); a new file follows the umask. Uninstall restores both
+  content and mode.
 
 ### 4.11 `mcp` (M3-001, implemented)
 

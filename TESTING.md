@@ -242,7 +242,42 @@ Per package:
   whose custom store is declared in the user config.
 - `mcp`: framing and strict parsing, version negotiation, capabilities,
   request validation, tool handlers, resource lookup, limits and shutdown.
-- `adapters`: detection, merge, idempotency, uninstall.
+- `adapters`: the capability matrix is complete and honest (a host never
+  claims a level above its evidence); detection is fingerprinted before and
+  after with modes and nanosecond mtimes to prove it never writes; the plan
+  lists every path and its diff is applied by the test to prove it is exact;
+  a second install changes no byte and duplicates no marker or MCP entry;
+  uninstall restores BOM/CRLF/JSONC/no-final-newline originals byte for byte;
+  unmanaged instruction-marker, JSON and TOML collisions are refused and only
+  replaced with `force`, after which uninstall still restores the original
+  backup; dotted TOML declarations are refused even with force; skill files
+  are installed per host directory and empty directories are pruned;
+  environment secrets never reach a written file; a real write failure
+  (read-only directory) rolls back every written file and its state;
+  symlinked files, directories, skills roots, FIFOs, non-UTF-8 and oversized
+  files are refused with the target untouched; a tampered manifest cannot
+  escape the host paths; install drift is reported; and plan/detection data is
+  JSON-safe, POSIX-normalized and byte-deterministic. Every host is also
+  installed and uninstalled back to an identical home. Round 1 of the
+  independent review adds: every foreign TOML declaration of the server
+  (trailing comment, extra spaces, quoted segments, dotted keys, inline
+  tables, child tables, arrays of tables) is refused with and without
+  `--force` and the file stays untouched, while the canonical table stays
+  idempotent; a tampered pending journal cannot delete a path outside the host
+  configuration; the original mode (0o600/0o640/0o664/0o755) survives a
+  restrictive umask; a comma inside a JSONC comment does not confuse the
+  merge; a BOM-prefixed MCP document is merged and restored exactly; and the
+  diff of text without a final newline is valid and applicable. The CLI
+  contract suite executes each adapter subcommand's envelope and error class
+  with `XDG_CONFIG_HOME` pinned to the fixture home. Round 2 adds: escaped
+  TOML key segments (`\u002D`, `\u005F`, `\U0000002D`) are attributed to the
+  real path and refused, multi-line arrays, inline tables and `"""`/`'''`
+  strings are preserved while the managed table is still merged once and
+  uninstalled byte-exactly, and a new file follows the umask while a replaced
+  file keeps its exact mode. Round 3 adds: an unclosed multi-line array,
+  inline table, `"""` or `'''` value is refused on install and on a second
+  install with the file untouched, and a force replacement keeps a leading
+  UTF-8 BOM.
 
 Properties worth testing with generated cases:
 
