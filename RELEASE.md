@@ -113,17 +113,31 @@ generates registry provenance from the same OIDC identity.
 
 Authentication is npm trusted publishing (GitHub Actions OIDC): the publish
 job requests `id-token: write` and never reads `NODE_AUTH_TOKEN`, an npm token
-or a repository secret. The npm trusted publisher must be configured for each
+or a repository secret. `gh attestation verify` uses the job's own
+`GH_TOKEN` (the checkout persists no credentials) and the job grants
+`attestations: read`. The npm trusted publisher must be configured for each
 package on npmjs.com, and the `npm-release` environment must require reviewers
 (and should restrict deployments to `main`); both are remote repository
 settings, not files.
+
+First-publish bootstrap: npm only lets a trusted publisher be configured for a
+package that already exists. The `v0.1.0` release (ISS-M4-008) therefore
+bootstraps each of the four packages once with a maintainer's npm credential,
+run outside this workflow, and then configures the trusted publisher. After
+that bootstrap this workflow is the only publish path; the dry-run/default
+behavior is unchanged.
 
 Exact limitations:
 
 - The workflow has not run on GitHub Actions yet. The dry run is verified
   locally; the publish path is unexecuted until the first real release.
-- The publish path assumes the `v<version>` annotated tag exists at `main`'s
-  HEAD, as the release flow in section 3 requires.
+- The publish path requires the `v<version>` **annotated** tag (a
+  lightweight tag is rejected) at `main`'s HEAD, as the release flow in
+  section 3 requires. The job is gated on `main` at job level and repeats the
+  check in its steps.
+- The first publish cannot use OIDC for a package that does not exist yet; the
+  `v0.1.0` bootstrap is a maintainer action outside this workflow (see
+  above and ISS-M4-008).
 - Attestations require the repository attestation setting and a public
   repository; the permission can fail closed without it.
 - npm has no transactional multi-package publish. If one package fails, the
@@ -153,9 +167,10 @@ Exact limitations:
 
 ## 5. Artifacts
 
-- npm tarballs for `core`, `cli`, `mcp`, `adapters` and content. All four
-  packages are publishable: the CLI depends on the other three, so publishing
-  it alone would leave an uninstallable package.
+- npm tarballs for `core`, `cli`, `mcp` and `adapters`. All four packages
+  are publishable: the CLI depends on the other three, so publishing it alone
+  would leave an uninstallable package. The skill content is not a separate
+  tarball: it travels in the snapshot recorded by the release.
 - `SHA256SUMS` for every tarball, verified byte for byte before publishing.
 - `PUBLISH-ORDER` (dependency-first) used by the publish job.
 - Build provenance: an attestation bundle (`provenance.intoto.jsonl`)
@@ -176,6 +191,12 @@ nuxt-skills snapshot activate <previous-id>
 # or reinstall the previous package version
 npm install -g @nuxt-skills/cli@<previous>
 ```
+
+Before the first release there is no previous snapshot ID to activate; the
+verified fixture snapshot is
+`sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`.
+The `activate` command becomes a real rollback once a second snapshot has
+been installed.
 
 Rollback rules:
 

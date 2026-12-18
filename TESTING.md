@@ -517,8 +517,12 @@ for tests and sandboxes), packs every publishable package with a real
 `npm pack` into the destination, writes `SHA256SUMS` and a dependency-first
 `PUBLISH-ORDER`, and re-reads the checksum file to prove every digest matches
 the tarball bytes and that the file is the canonical byte-for-byte
-serialization. It runs `npm pack` with `--offline` and install scripts
-disabled; it never fetches, installs or publishes.
+serialization. It also asserts that each tarball contains every declared
+`exports`, `main`, `types` and `bin` entry and at least one compiled
+`dist/*.js`, so a package.json-only tarball fails even though `dist/` is
+gitignored. It runs `npm pack` through `npm` (or the `npm.cmd` shim on
+Windows) with `--offline` and install scripts disabled; it never fetches,
+installs or publishes.
 
 `test/release-check.test.mjs` covers the SemVer grammar, version and metadata
 violations, the dirty-tree refusal, publish order, known SHA-256 vector, a real
