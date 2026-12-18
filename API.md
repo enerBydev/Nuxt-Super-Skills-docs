@@ -1265,8 +1265,9 @@ one is major.
   evidence is Linux-only, including a home directory whose name contains a
   literal backslash; the Windows branch is covered by unit cases built with
   `path.win32` and by a static check that no CLI serialization site uses
-  `path.sep` or a native separator literal. macOS and Windows runtime
-  execution is reasoned, not claimed.
+  `path.sep` or a native separator literal. The advisory macOS and Windows
+  legs executed on PR #83 and are currently red (see TESTING.md §3); no
+  support is claimed for either platform.
 - `search` and `get` results include `snapshotId` and `rankingVersion`;
   identical inputs must produce identical output.
 - The determinism suite (`packages/core/test/determinism.test.mjs`) runs the
