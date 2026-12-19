@@ -11,7 +11,10 @@ commands (sections 4.1–4.9) and the `adapter` command (section 4.10) are
 implemented and tested, as is the MCP server (sections 4.11 and 5). Every
 command in section 4 is now implemented; the MCP tools and resources
 (sections 5.2–5.3) are documented by the frozen contract of
-`packages/mcp/contracts/v1/`.
+`packages/mcp/contracts/v1/`. The local observability module (structured
+logs, metrics, spans, redaction and local sinks) is implemented and
+documented in [OBSERVABILITY.md](OBSERVABILITY.md); its exports are the
+`observability` group of section 16.2.
 
 ## 1. Conventions
 
@@ -2898,11 +2901,11 @@ sections 8–15 summarize it.
   details. They are not importable and their names do not appear in the
   contract.
 
-### 16.2 Frozen inventory (API version 1.1.0)
+### 16.2 Frozen inventory (API version 1.2.0)
 
-The contract has **353 exported names**: **204** have a runtime value
-(189 value-only plus 15 classes, which are also types) and **149** are
-type-only. The 18 documented groups are:
+The contract has **400 exported names**: **228** have a runtime value
+(212 value-only plus 16 classes, which are also types) and **172** are
+type-only. The 19 documented groups are:
 
 | Group | Exports | Domain |
 | --- | --- | --- |
@@ -2924,6 +2927,7 @@ type-only. The 18 documented groups are:
 | `pack` | 20 | Token-budget packing with provenance |
 | `provenance` | 24 | Source records, citations and cited content |
 | `snapshot-context` | 21 | Session-pinned snapshot context shared by the CLI and MCP |
+| `observability` | 47 | Structured local logs, metrics, spans, catalogs, redaction and sinks |
 
 ### 16.3 Stability promise
 

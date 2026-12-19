@@ -1,7 +1,9 @@
 # Observability
 
-Status: specified in M0, implemented in M4. The MVP is local-first: signals
-are written to local artifacts, not sent to a vendor.
+Status: specified in M0, implemented in M4 for the local-first MVP
+(ISS-M4-004). Signals are written to local artifacts, never sent to a vendor.
+The CLI and MCP wiring is opt-in through environment variables: with none set
+nothing is written and nothing is sent over the network.
 
 ## 1. Five verbs
 
@@ -15,12 +17,23 @@ are written to local artifacts, not sent to a vendor.
 
 ## 2. Local-first model
 
-- CLI and MCP write logs to stderr as JSON Lines when `--log-format json` is
-  set, and to a rotating file under `$NUXT_SKILLS_HOME/logs/` when enabled.
-- Metrics and traces are written as JSON artifacts per run under
-  `reports/` (ignored by git) when `--metrics-file` or `--trace-file` is set.
-- No exporter, no remote endpoint, no telemetry by default.
-- An OTLP exporter is a future opt-in integration and requires a new ADR.
+- `@nuxt-skills/core` (`packages/core/src/observability.ts`) writes only to
+  the sinks the caller passes: memory, a JSON Lines callback, or a file sink
+  under an artifact directory.
+- The CLI and MCP server opt in through the environment; the MVP adds no
+  telemetry flags to the CLI grammar:
+  - `NUXT_SKILLS_LOG_FORMAT=json` writes JSON Lines logs to stderr;
+  - `NUXT_SKILLS_OBSERVABILITY_DIR=<dir>` writes the log, metric and trace
+    artifacts under that directory (section 9).
+- With neither variable set there is no telemetry at all: nothing is written
+  and nothing is sent.
+- There is no exporter, no remote endpoint and no network code in the module.
+  An OTLP exporter is a future opt-in integration and requires a new ADR.
+- Invalid telemetry values disable telemetry instead of changing the command
+  outcome: a broken sink or clock never fails the operation being observed.
+- The CLI reports one `cli.command` span and one metric pair per dispatched
+  command; the `mcp` command hands off and its telemetry is the MCP server's
+  own request, tool and shutdown signals.
 
 ## 3. What is never collected
 
@@ -30,32 +43,59 @@ are written to local artifacts, not sent to a vendor.
 - Tokens, keys, cookies or authorization headers.
 - A stable device or user identifier.
 
-Query text is not logged by default. When debugging demands it,
-`--log-query` records a salted hash or an explicitly acknowledged plaintext,
-never both.
+Query text is not logged by default. A future `--log-query` mode would
+record a salted hash or an explicitly acknowledged plaintext, never both; it
+does not exist in v0.1.0. The M4 wiring records no query text at all.
 
 ## 4. Log schema
 
+One JSON object per line, with this exact field order:
+
 ```json
-{
-  "ts": "2026-01-01T00:00:00.000Z",
-  "level": "info",
-  "event": "query.completed",
-  "component": "core.query",
-  "snapshotId": "sha256:<64 hex>",
-  "durationMs": 12,
-  "hitCount": 5,
-  "errorCode": null
-}
+{"ts":"2026-12-18T12:00:00.000Z","level":"info","event":"cli.command.completed","component":"cli.main","traceId":"0f1e2d3c4b5a69788796a5b4c3d2e1f0","spanId":"0123456789abcdef","parentSpanId":null,"attributes":{"command":"search","exitCode":0}}
 ```
 
-Rules: fixed field names, `event` is a dotted identifier, `errorCode` only on
-failures, no free-form message for machine-parsed fields. Logs may carry a
-timestamp; retrieval output may not.
+Rules:
+
+- `ts` is a UTC ISO-8601 timestamp with milliseconds; `level` is `debug`,
+  `info`, `warn` or `error`; `component` names the emitting module.
+- `event` is a dotted identifier that must belong to the frozen event
+  catalog. The catalog owns the level, the component and the exact attribute
+  names of each event.
+- `traceId` is 32 lowercase hex, `spanId` and `parentSpanId` are 16 lowercase
+  hex. A record emitted inside a span carries its context; outside a span the
+  three identifiers are `null`. `parentSpanId` requires a `spanId`.
+- `attributes` is a bounded record of typed values (string, finite number,
+  boolean, null, arrays and plain objects up to the limits of section 8). Keys
+  are sorted by UTF-16 code unit and restricted to `[A-Za-z][A-Za-z0-9_.-]*`.
+- Attribute values pass the redaction layer (section 7) before the record is
+  built. `validateLogRecord` rejects a record that still contains a
+  secret-shaped value, an unknown event, an extra or missing field, or an
+  attribute outside the event catalog.
+
+Event catalog:
+
+| Event | Level | Component | Attributes |
+| --- | --- | --- | --- |
+| `cli.command.started` | debug | `cli.main` | `command` |
+| `cli.command.completed` | info | `cli.main` | `command`, `exitCode` |
+| `cli.command.failed` | error | `cli.main` | `command`, `exitCode`, `errorCode` |
+| `mcp.request.started` | debug | `mcp.server` | `method`, `tool` |
+| `mcp.request.completed` | info | `mcp.server` | `method`, `tool` |
+| `mcp.request.failed` | error | `mcp.server` | `method`, `errorCode` |
+| `mcp.tool.completed` | info | `mcp.server` | `tool` |
+| `mcp.tool.failed` | error | `mcp.server` | `tool`, `errorCode` |
+| `mcp.server.shutdown` | info | `mcp.server` | `reason`, `exitCode` |
+
+Every catalog attribute is present when the event is emitted; a value may be
+`null`. The `method` attribute is a known MCP method or `unknown`; the `tool`
+attribute is a registered tool name, `unknown` or `null` outside `tools/call`.
 
 ## 5. Metric catalog
 
 Names are stable; values and thresholds are established by the M4 baseline.
+Each record is one observation (`{name, type, unit, labels, value}`) and the
+consumer aggregates counters and histograms.
 
 | Metric | Type | Unit | Labels | Meaning |
 | --- | --- | --- | --- | --- |
@@ -69,8 +109,25 @@ Names are stable; values and thresholds are established by the M4 baseline.
 | `nss_error_total` | counter | errors | `code` | Errors by class |
 | `nss_pack_truncated_total` | counter | results | none | Results cut by budget |
 
-Cardinality rules: no query text, file path, snapshot ID or user value in a
-label. `snapshot` label is the short ID prefix (12 hex) at most.
+Label rules:
+
+- The label set of a metric is exact: a missing or extra label is rejected.
+- Values are at most 64 characters and follow a closed shape: `command`
+  `^[a-z][a-z0-9-]{0,31}$`, `status` `ok` or `error`, `code`
+  `^[A-Z][A-Z0-9_]{0,63}$`, `snapshot` 1–12 lowercase hex, `state` `verified`
+  or `broken`, `tool` `^[a-z][a-z0-9_-]{0,63}$`.
+- A label value redacted by section 7 is the literal `[REDACTED]`.
+- Counter values are positive safe integers, histogram values are finite and
+  non-negative, gauge values are finite.
+- Cardinality: the module enforces name, shape and length; the CLI maps every
+  command to its closed name (or `none`/`unknown`) and the MCP server maps
+  every tool to a registered name (or `unknown`), so no user token can reach a
+  label. No query text, file path, snapshot ID or user value is ever a label;
+  the `snapshot` label is the short ID prefix (12 hex) at most.
+- The MCP request metrics are recorded per `tools/call` request, the only
+  requests that carry a tool; other requests are traced and logged. A failed
+  request records `nss_error_total` with the stable code of its error data,
+  or `MCP_ERROR` when the response carries none.
 
 ## 6. Span catalog
 
@@ -86,10 +143,64 @@ label. `snapshot` label is the short ID prefix (12 hex) at most.
 | `mcp.tool` | `mcp.request` | `tool`, `status` |
 | `snapshot.verify` | `cli.command` | `units`, `result` |
 
-Span attributes follow the same privacy rules as metrics. Trace IDs are
-random per run; they are not part of retrieval output.
+Rules:
 
-## 7. Artifacts
+- Attribute names are exact per span; an unknown attribute is rejected and
+  every catalog attribute must be present when the span finishes (a value may
+  be `null`).
+- A root span (`cli.command`, `mcp.request`) starts only with no parent. A
+  child starts only under an open span of its catalog parent. Concurrent MCP
+  requests are separate roots, and a tool span names its request explicitly
+  instead of relying on a stack.
+- Identifiers: the trace ID is 32 lowercase hex and random per recorder (run);
+  each span ID is 16 lowercase hex and unique within the trace.
+- A span finishes once, after all of its children. Finishing it twice,
+  finishing it with an open child, or setting attributes after it finished is
+  an error.
+- The span record is
+  `{traceId, spanId, parentSpanId, name, startTime, endTime, durationMs, attributes}`
+  with UTC ISO timestamps and `durationMs` rounded to three decimals and
+  clamped at zero. Span attributes follow the same privacy rules as metrics.
+  Trace IDs are random per run; they are not part of retrieval output.
+
+## 7. Redaction
+
+One layer is applied to log attributes, metric labels and span attributes,
+recursively through nested values:
+
+1. Key-based: a key whose name matches `SECRET_KEY_PATTERN` (a `token`,
+   `secret`, `password`, `passwd`, API/access/private/session key,
+   `credential(s)`, `cookie`, `authorization` or `auth` suffix) replaces its
+   whole value with `[REDACTED]`.
+2. Environment values: values of environment variables whose name matches
+   `SECRET_ENV_NAME_PATTERN` (`TOKEN`, `SECRET`, `PASSWORD`, `API_KEY`,
+   `ACCESS_KEY`, `AUTH`, `COOKIE` and the other credential words as a `_`
+   component) are replaced wherever they appear. Values shorter than 8
+   characters are ignored so ordinary text is not corrupted.
+3. Credential shapes: bearer and basic authorization credentials, `key=value`
+   pairs under secret-shaped keys, credentials embedded in a URL, GitHub,
+   npm, GitLab and Slack-style tokens, `sk-` API keys, AWS access key IDs,
+   Google API keys, JWTs and PEM private key blocks.
+
+The marker is exactly `[REDACTED]`; redaction is idempotent. Snapshot IDs
+(`sha256:<64 hex>`) are not secret and are never redacted.
+
+## 8. Limits
+
+| Limit | Value |
+| --- | --- |
+| Attribute key | 64 characters |
+| Attribute string | 512 characters |
+| Attributes per signal | 16 |
+| Nesting below the top level | 4 containers |
+| Items in one attribute array | 32 |
+| Keys of one nested attribute object | 32 |
+| Metric label value | 64 characters |
+| Artifact run identifier | 64 characters |
+
+A value over a limit is rejected whole, never truncated.
+
+## 9. Artifacts
 
 ```text
 reports/
@@ -100,11 +211,16 @@ reports/
 └── coverage/
 ```
 
-`run-id` is a timestamp plus process ID only in the artifact filename;
-artifact *content* excludes them so two runs can be compared after removing
-the filename.
+- `run-id` is a UTC timestamp plus process ID and appears only in the
+  artifact filename. Artifact content excludes it, so two runs can be
+  compared after removing the filename.
+- Log lines are appended as they arrive. Metric and trace documents are
+  canonical JSON written by `flush()`:
+  `{"schemaVersion":1,"records":[...]}`.
+- The directory is created on demand; files are written with owner-only
+  permissions.
 
-## 8. Health and doctor
+## 10. Health and doctor
 
 `nuxt-skills doctor` reports:
 
@@ -119,7 +235,7 @@ the filename.
 It reports; it does not repair. Each unhealthy line includes the exact fix
 command.
 
-## 9. SLO method (no invented numbers)
+## 11. SLO method (no invented numbers)
 
 1. Measure the M4 baseline on three clean runs.
 2. Derive p50/p95 for query latency and index build.
@@ -129,17 +245,24 @@ command.
 
 Until the baseline exists, this document states the method, not a target.
 
-## 10. Testing observability
+## 12. Testing observability
 
-- Log lines validate against the log schema.
-- Metric names and label sets match the catalog; no forbidden label appears.
-- Trace parent/child relationships match the span catalog.
-- Redaction tests inject fake secrets and assert absence in logs, metrics and
-  traces.
-- Determinism: retrieval output contains no trace ID, timestamp or metric.
-- Failure paths emit exactly one error event with the mapped exit code.
+`packages/core/test/observability.test.mjs` covers:
 
-## 11. Related documents
+- Schema validation of the three signals, including rejection of extra,
+  missing or mistyped fields.
+- Catalog conformance: metric names, types, units and label sets; span names
+  and parents; frozen event names.
+- Span hierarchy: wrong parent, root inside another span, open child,
+  double finish and explicit concurrent parents.
+- Redaction: a fake secret absent from logs, metrics and traces, including
+  nested attributes, label values, secret-shaped keys and environment values.
+- No network by default: `fetch` and TCP connect are canaried while every
+  signal is produced, and the built module imports no network facility.
+- Bounded sizes, sink file artifacts, deterministic ordering and rejection of
+  invalid input.
+
+## 13. Related documents
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)
 - [TESTING.md](TESTING.md)

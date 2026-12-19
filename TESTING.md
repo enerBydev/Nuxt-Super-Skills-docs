@@ -204,6 +204,14 @@ Per package:
   cross-process byte stability under different LANG/LC_ALL/TZ,
   absolute-path/environment leakage, licence fail-closed content,
   multi-source citations and content validation) are implemented in M1.
+- local observability (`packages/core/test/observability.test.mjs`, M4-004):
+  schema validation of logs, metrics and spans; the metric, span and event
+  catalogs; span parent/child rules; redaction of fake secrets in all three
+  signals (including nested attributes and label values); no-network canaries
+  over `fetch` and TCP connect; bounded sizes; file-sink artifacts;
+  deterministic ordering and rejection of invalid input. The CLI and MCP
+  wiring suites (`packages/cli/test/observability.test.mjs`,
+  `packages/mcp/test/observability.test.mjs`) exercise the injected recorder.
 - `core` public API contract (`packages/core/test/public-api.test.mjs`):
   the exact export list in both directions, each export kind, group and
   signature fingerprint against `packages/core/api/public-api.json`; the
