@@ -50,6 +50,7 @@ specified, what is planned, and what has been verified.
 | [ADR-0011](adr/0011-adapter-capability-matrix.md) | Adapters only claim what the host matrix verifies |
 | [ADR-0012](adr/0012-offline-first-profiles.md) | Offline-first profiles with an optional future cloud mirror |
 | [ADR-0013](adr/0013-cloud-profile-decision.md) | No cloud mirror in the MVP line (spike decision and reopening conditions) |
+| [ADR-0014](adr/0014-multi-agent-runtime-decision.md) | No multi-agent runtime in the MVP line (options compared, structural measurement, decision and missing evidence) |
 
 ## Scope of the MVP
 
