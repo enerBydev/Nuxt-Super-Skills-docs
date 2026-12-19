@@ -51,6 +51,7 @@ advisory macOS and Windows legs are currently red; see §3.
 | Contract | CLI JSON schemas, MCP tool/resource schemas, registry schema | Medium | Every change |
 | Determinism | Byte-identical output across environments and repetitions | Medium | Every change |
 | Security | Traversal, symlinks, malicious content, oversized input, secrets | Medium | Every change |
+| Dependency and licence policy | Lockfile SPDX allowlist (development dependencies included); an unknown or disallowed licence blocks | Fast | Every change |
 | Host end-to-end | Adapter installs and MCP handshake in a real or faithfully simulated host | Slow | Release candidate |
 | Performance | p50/p95 latency, index build, noise floor | Slow | Every change (ratio gate; inconclusive when noisy) |
 
@@ -852,6 +853,7 @@ Limitations:
 | Malicious content | Injected instructions, script tags and event handlers, `data:`/`javascript:` URLs, template syntax (`{{ }}`, `${}`, `<%= %>`, `{% %}`, `#{}`), shell substitutions, `eval`/`Function`/`import()`/`require()` text, fake frontmatter and C1/ANSI/bidi controls: preserved verbatim as inert text, with global, file, network and environment canaries |
 | Oversized input | Query, request body, resource and archive limits; content documents (256 KiB), frontmatter (16 KiB / 128 lines), scalars, lists, registry (256 KiB), lockfile (1 MiB), manifest (8 MiB), session (64 KiB), index (64 MiB), tokenizer (1 MiB), JSON nesting (32; registry 16; index 16), and absurd single lines without a newline |
 | Secret leakage | Fixture with fake token patterns is detected by the scanner and redacted in logs |
+| Dependency licence | `scripts/check-licenses.mjs` parses SPDX expressions against the allowlist; a fixture package with `LicenseRef-Proprietary` exits 1 (blocking, not a warning) and a missing licence falls back to the installed metadata or blocks |
 | MCP abuse | Unknown tool, wrong types, oversized request line, nesting depth, query, resource URI, tool output and resource (>256 KiB), concurrent flood (`BUSY` per id), timeout with no late response, prompt injection in served documents and bounded error echoes; no stack, host path or environment value in any error |
 | Update tampering | Modified manifest, unit, source pin and extra file are rejected |
 | Session tampering | Duplicate/prototype keys, unknown fields, symlinked file or directory, forged config paths, config-hash mismatch and a pin that disagrees with an explicit override are rejected; a corrupt file never falls back |
@@ -917,6 +919,7 @@ npm run build                         # build @nuxt-skills/core
 npm test                              # build, then documentation and core tests
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
+npm run licenses:check                # lockfile SPDX allowlist, dev dependencies included
 npm test -w @nuxt-skills/cli           # CLI skeleton, commands, frozen contract and packaging suite
 mkdir -p dist-pack && npm pack -w @nuxt-skills/cli --pack-destination dist-pack   # inspect the published artifact
 UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # contract change: write a review diff and fail
