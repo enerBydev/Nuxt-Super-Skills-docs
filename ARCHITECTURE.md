@@ -226,7 +226,9 @@ M3-007 implements the layer in `@nuxt-skills/adapters`:
   the highest one with evidence and is never raised by code alone.
 - **Read-only detection.** `lstat` evidence plus bounded, no-follow UTF-8
   reads; a symlinked component is reported, never followed, and detection
-  writes nothing.
+  writes nothing. `installed` is reported only for managed content: an
+  instruction block whose marker, body hash and host are valid, or the exact
+  declared MCP entry (never a skills directory or a foreign entry).
 - **Merge, not rewrite.** The instruction block is delimited by versioned
   markers carrying the tool version, host and body hash; the MCP entry is
   spliced into the original JSONC/TOML text so unrelated content, comments
@@ -236,7 +238,11 @@ M3-007 implements the layer in `@nuxt-skills/adapters`:
   after re-verifying the planned bytes; the original bytes are stored
   content-addressed under `<home>/adapters/<host>/` before the first write,
   an install journal allows crash recovery, a failure rolls back, and
-  uninstall restores the original file byte for byte.
+  uninstall restores the original file byte for byte. Manifest paths are
+  portable POSIX paths (drive-letter and UNC paths are accepted on read). A
+  directory fsync failure is reported, not ignored. After a forced install
+  over drifted content the recorded original is refreshed, so uninstall
+  restores the bytes that existed before the force, user edits included.
 - **No secrets, no network.** Generated entries contain the command and its
   arguments only; no environment value is ever written, and the layer never
   opens a socket.
