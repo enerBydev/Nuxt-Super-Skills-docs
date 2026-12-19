@@ -301,8 +301,8 @@ comparing and `--json` emits the machine-readable report. `--holdout`
 evaluates the holdout set.
 
 Registered baseline (2026-12-19, Linux x64, 4 CPUs, Node 24.22.3, ranking
-`bm25-v1`, 20 documents, 515 chunks, index
-`sha256:904b9da74a7a17ed16d12170f5342109ced2403b4edf679ec9c3e5ccfdc89afb`):
+`bm25-v1`, 25 documents, 681 chunks, index
+`sha256:04b972e157b22d33e7678706e9e2923041bfa48514f89cbd04e4df04e133f9c5`):
 recall@1 = recall@3 = recall@5 = 0.514706, recall@10 = 0.553922, MRR =
 0.975490 over 34 scored queries (3 expected-empty). Holdout: recall@1/3/5 =
 0.483333, recall@10 = 0.616667, MRR = 1.000000 over 10 queries.
