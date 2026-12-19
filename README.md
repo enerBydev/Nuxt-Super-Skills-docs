@@ -10,9 +10,9 @@ complete; the offline knowledge core (M1), the `nuxt-skills` CLI with every
 command implemented and a frozen output contract (M2–M3), the read-only MCP server and the host
 adapters with an evidence-backed host matrix (M3), and the release, staging,
 observability, benchmark and security work (M4) are implemented. The current
-package version is `0.0.0` and nothing is published to npm yet: `v0.1.0` is
-the upcoming release (ISS-M4-008), not a shipped version. The verified
-fixture-corpus snapshot is
+package version is `0.1.0`, the ISS-M4-008 release candidate, and nothing is
+published to npm yet: the `v0.1.0` tag is created on `main` after promotion,
+so it is not a shipped version. The verified fixture-corpus snapshot is
 `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
 (the ID recorded for the unreleased line; a real release will name its own
 snapshot). Only Linux is a supported platform today, and only Claude Code

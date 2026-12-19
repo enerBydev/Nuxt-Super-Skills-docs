@@ -1336,7 +1336,8 @@ Current contract versions in this build: core public API `apiVersion`
 `1.2.0` (§16.2), CLI contract `apiVersion` `1.3.1` with envelope
 `schemaVersion` 1, and MCP contract `apiVersion` `1.0.1` with protocol
 revisions `2025-06-18` and `2025-11-25`. The package version of all four
-workspaces is `0.0.0`; `v0.1.0` is the upcoming release (ISS-M4-008).
+workspaces is `0.1.0`, the ISS-M4-008 release candidate; the `v0.1.0` tag is
+created on `main` after promotion.
 
 ## 8. Core content model (`@nuxt-skills/core`, implemented)
 
@@ -2011,7 +2012,7 @@ Canonical JSON with exactly five fields:
   "createdAt": "2026-12-15T00:00:00.000Z",
   "schemaVersion": 1,
   "snapshotId": "sha256:<64 hex>",
-  "toolVersion": "0.0.0"
+  "toolVersion": "0.1.0"
 }
 ```
 

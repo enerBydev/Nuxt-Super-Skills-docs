@@ -1,9 +1,11 @@
 # Release
 
 Status: process specified in M0; the manual packaging/provenance workflow is
-implemented in M4 (ISS-M4-002). The current package version is `0.0.0`
-(unreleased) and no package has been published to the npm registry yet:
-`v0.1.0` is the upcoming release (ISS-M4-008), not a shipped version.
+implemented in M4 (ISS-M4-002). The current package version is `0.1.0`, the
+ISS-M4-008 release candidate; no package has been published to the npm
+registry yet and the `v0.1.0` tag is created on `main` after promotion (the
+notes and pending remote steps are in §3.3), so `v0.1.0` is not a shipped
+version yet.
 
 ## 1. Versioning
 
@@ -199,6 +201,77 @@ Limitations:
 - Staging is a branch, not a deployed environment: it runs CI and host smoke
   tests; it does not serve the release.
 
+### 3.3 v0.1.0 release notes (release candidate)
+
+Status: release candidate prepared in ISS-M4-008. The package version is
+`0.1.0` in the root and in all four publishable packages, and every internal
+dependency range is `0.1.0`. The `v0.1.0` annotated tag, the npm publication
+and the npm trusted-publisher configuration are **not** done yet: they are
+remote steps that happen on `main` after promotion.
+
+- Release snapshot:
+  `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
+  (the verified fixture-corpus snapshot; the installed session records it
+  independently of the package version).
+- Public contracts are unchanged by this release: core public API
+  `apiVersion` 1.2.0, CLI contract `apiVersion` 1.3.1 with envelope
+  `schemaVersion` 1, and MCP contract `apiVersion` 1.0.1 with protocol
+  revisions `2025-06-18` and `2025-11-25`. The package versions they report
+  move to `0.1.0`; no export, schema field, error code or exit code changes.
+- Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
+  previous CLI package version). `activate` never rewrites
+  `nuxt-skills.toml`: realign the managed `snapshot` assignment, for example
+  with `nuxt-skills init --force --snapshot <previous-id>`, before querying.
+  `0.1.0` is the first release, so no published previous snapshot exists; the
+  ISS-M4-008 drill (`scripts/rollback-drill.mjs`) builds a previous fixture,
+  records both IDs, the before/after query output and the session bytes, and
+  proves the rolled-back query is byte-identical to the query before the
+  upgrade.
+
+Known limitations:
+
+- The release workflow has not run on GitHub Actions and the publish path is
+  unexecuted until the first real release.
+- npm only lets a trusted publisher be configured for a package that already
+  exists, so the first publish needs a one-time maintainer credential; after
+  that, OIDC trusted publishing is the only publish path.
+- The packaged content is the initial six-domain skill pack plus the fixture
+  snapshot, not a complete upstream Nuxt corpus.
+- Host support is L2 only for Claude Code; OpenCode is L1, Codex and Gemini
+  are L0, and no host reaches L3.
+- Only Linux is a support claim: the advisory macOS and Windows CI legs are
+  red and untriaged.
+- `docs/internal` is private and needs SSH for the strict documentation
+  audit.
+- npm has no transactional multi-package publish: a partial publish is
+  recovered with a fixed version, never a silent rebuild.
+
+Exact pending remote steps, in order, after the promotion decision:
+
+1. Merge the release PR from `develop` (or `staging`) into `main`; no direct
+   push and no force-push.
+2. Create the annotated tag `v0.1.0` on the release commit of `main` and
+   push it. The publish job rejects a lightweight tag or a tag that does not
+   point at the published commit.
+3. Configure the `npm-release` environment (required reviewers, deployments
+   restricted to `main`) and the repository attestation setting.
+4. Run the `release` workflow from `main` with `version=0.1.0`,
+   `dry_run=true` and `publish=false` to produce the attested artifact set
+   (`*.tgz`, `SHA256SUMS`, `PUBLISH-ORDER`, `provenance.intoto.jsonl`).
+5. Bootstrap each of the four packages once with a maintainer npm credential,
+   outside the workflow, using the verified tarballs of step 4: a trusted
+   publisher cannot be configured for a package that does not exist yet.
+6. Configure the npm trusted publisher for each package: repository
+   `enerBydev/Nuxt-Super-Skills`, workflow `release.yml`, environment
+   `npm-release`.
+7. From the next version on, run the `release` workflow with
+   `dry_run=false` and `publish=true`; verify every tarball with
+   `gh attestation verify` and the registry provenance. The 0.1.0 publish is
+   the one-time bootstrap of step 5, because npm refuses to publish an
+   existing version twice.
+8. Confirm that no `staging` branch remains (`git ls-remote --heads origin`)
+   and sync `develop` back to `main`.
+
 ## 4. Release checklist
 
 | Step | Owner | Evidence |
@@ -243,11 +316,15 @@ nuxt-skills snapshot activate <previous-id>
 npm install -g @nuxt-skills/cli@<previous>
 ```
 
-Before the first release there is no previous snapshot ID to activate; the
-verified fixture snapshot is
+`0.1.0` is the first release, so there is no published previous snapshot ID
+to activate; the verified fixture snapshot is
 `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`.
-The `activate` command becomes a real rollback once a second snapshot has
-been installed.
+The ISS-M4-008 drill (`scripts/rollback-drill.mjs`) builds a previous fixture
+snapshot, activates it, upgrades to the candidate, rolls back with
+`snapshot activate <previous-id>` and records the session bytes at every
+step. `activate` writes the session pin but not the project configuration:
+realign the managed `snapshot` assignment in `nuxt-skills.toml` before
+querying again, or the CLI fails closed with `SESSION_SNAPSHOT_MISMATCH`.
 
 Rollback rules:
 

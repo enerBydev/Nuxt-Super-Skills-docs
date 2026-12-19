@@ -597,7 +597,7 @@ is the offline release gate shared by local evidence and
 
 ```bash
 npm run build
-node scripts/release-check.mjs --version 0.0.0 --artifacts-dir /tmp/release
+node scripts/release-check.mjs --version 0.1.0 --artifacts-dir /tmp/release
 ```
 
 It validates the requested SemVer version against the root and every
