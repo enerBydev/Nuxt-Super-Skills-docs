@@ -45,7 +45,8 @@ nothing is written and nothing is sent over the network.
 
 Query text is not logged by default. A future `--log-query` mode would
 record a salted hash or an explicitly acknowledged plaintext, never both; it
-does not exist in v0.1.0. The M4 wiring records no query text at all.
+does not exist in this release line. The M4 wiring records no query text at
+all.
 
 ## 4. Log schema
 
@@ -222,28 +223,39 @@ reports/
 
 ## 10. Health and doctor
 
-`nuxt-skills doctor` reports:
+`nuxt-skills doctor` reports, read-only:
 
-- Node version and platform;
-- home, config and snapshot paths;
-- pinned snapshot and whether it verifies;
-- index presence and schema;
-- submodule presence: public, internal (informational only);
-- writable paths;
-- counts: skills, references, sources.
+- Node version, major, whether it is supported and the `>=22` requirement;
+- resolved configuration paths and their origins, plus the store, session
+  and snapshot paths;
+- store, session and pinned-snapshot state (installed, verified, error code,
+  offending unit path);
+- the derived in-memory index state (`ready`, `invalid` or `unavailable`);
+  nothing is persisted in this build;
+- documentation submodule presence: public required, internal informational;
+- permissions of the config, session, store and session directory;
+- one entry per problem with severity, message, exact remediation command and
+  a `remediationExecutable` marker.
 
-It reports; it does not repair. Each unhealthy line includes the exact fix
-command.
+It reports; it does not repair. The report contains no timestamp, hostname,
+platform, user, PID or uptime; resolved paths and permission modes are its
+host-dependent values by contract (API.md §4.9).
 
 ## 11. SLO method (no invented numbers)
 
-1. Measure the M4 baseline on three clean runs.
+The M4 benchmark baseline exists (`benchmark/baseline.json`, TESTING.md §3)
+and measures the hot paths of the core plus one MCP round-trip. It is a
+regression baseline, not an SLO: no latency or availability objective is
+asserted yet. The method, when one is set, is:
+
+1. Measure on three clean runs on the target environment.
 2. Derive p50/p95 for query latency and index build.
 3. Set the first objective conservatively above p95.
 4. Track error rate by class; integrity errors are always zero-tolerance.
 5. Review after each minor release.
 
-Until the baseline exists, this document states the method, not a target.
+Until that objective is recorded, this document states the method, not a
+target.
 
 ## 12. Testing observability
 

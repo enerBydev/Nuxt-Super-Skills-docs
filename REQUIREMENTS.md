@@ -1,7 +1,8 @@
 # Requirements
 
-Status: M0 specification. Each requirement has a stable ID, a verifiable
-criterion and the milestone in which it is expected to be satisfied. A
+Status: canonical specification, authored in M0 and still current. Each
+requirement has a stable ID, a verifiable criterion and the milestone in
+which it is expected to be satisfied. A
 requirement is not "done" because it is written here; it is done when the
 stated verification is recorded as evidence.
 

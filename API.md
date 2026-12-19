@@ -99,9 +99,8 @@ checked-in JSON Schema for the envelope and every command data shape, and
 code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 `list`, `search` and `get` (§4.2–4.4), M2-004 `source` and `snapshot`
 (§4.5–4.6), M2-005 `update` (§4.7) and M2-006 `verify` and `doctor`
-(§4.8–4.9). M3-001 implements `mcp` (§4.11). The command in 4.10 is not
-implemented yet; running it exits 2 with `USAGE_UNKNOWN_COMMAND` until the
-M3 issue that owns it lands.
+(§4.8–4.9). M3-001 implements `mcp` (§4.11) and M3-007 implements `adapter`
+(§4.10), so every command in this section is implemented.
 
 The release artifact of the CLI is `@nuxt-skills/cli` (MIT, with
 `publishConfig.access` set to `public`). Until the M4 release it is installed
@@ -111,8 +110,9 @@ JavaScript and declarations (no source maps), `README.md`, `LICENSE` and
 consumed by the test suite, not by the runtime, so they are not shipped.
 The `nuxt-skills` bin is `./dist/main.js` with the `#!/usr/bin/env node`
 shebang; the exports map declares `.` (types and import) and
-`./package.json`; `engines.node` is `>=22`; and the only runtime dependency
-is the matching `@nuxt-skills/core` version (no external production
+`./package.json`; `engines.node` is `>=22`; and its runtime dependencies are
+the matching workspace packages `@nuxt-skills/adapters`,
+`@nuxt-skills/core` and `@nuxt-skills/mcp` (no external production
 dependency). `packages/cli/test/packaging.test.mjs` enforces the tarball
 contract and installs it into a temporary prefix.
 
@@ -123,11 +123,13 @@ Grammar:
 - `--` ends option parsing; every later token is positional.
 - A value-taking option (`--home`, `--config`, `--snapshot`) may appear once;
   repeats are `USAGE_DUPLICATE_OPTION`. Flags may repeat.
-- Command-scoped options are declared by their command: `--force` is only
-  valid for `init`, `--all` for `snapshot` and `verify` and
-  `--bundle`/`--activate` for `update` (anywhere in the argument list);
-  each is `USAGE_OPTION_NOT_ALLOWED` for any other command or with no
-  command.
+- Command-scoped options are declared by their command: `--force` for
+  `init` and `adapter install`, `--all` for `snapshot` and `verify`,
+  `--bundle`/`--activate` for `update`, `--read-only` for `mcp`,
+  `--host`/`--dry-run` for `adapter`, `--kind` for `list`, and
+  `--limit`/`--max-tokens`/`--skill`/`--source` for `search` (anywhere in
+  the argument list); each is `USAGE_OPTION_NOT_ALLOWED` for any other
+  command or with no command.
 - A value may not start with `-` unless it is exactly `-`. There is no
   `--name=value` form and `--` cannot rescue an option value (`--home -- -x`
   is a missing value), so pass a path that does not start with a dash (for
@@ -189,15 +191,17 @@ sanitized token.
 Exit mapping: `UsageError` → 2, `NotFoundError` → 3, `IntegrityError` → 4,
 `UnavailableError` → 5, `ProtocolError` → 6, `InternalError` → 1 and any
 unexpected thrown value → 1. Only codes declared in section 2 can be
-returned. At M2-001 the binary can only return 0 (help/version) and 2
-(argument errors); classes 3–6 become reachable with the commands that throw
-them, and the total mapping is unit-tested now.
+returned. Every class is reachable: 0 for success, 2 for usage errors, 3 for
+unknown IDs, 4 for integrity failures, 5 for missing resources and 6 for
+protocol errors (MCP). The total mapping is unit-tested, and the frozen
+contract suite executes each documented class.
 
-Limitations: `--home`, `--config`, `--snapshot` and `--quiet` are
-consumed by `init`, by the read commands `list`, `get` and `search`,
-and by `verify` and `doctor` (for `verify --all` the pin is ignored);
-`--no-color` has no observable effect beyond acceptance because no command
-emits color; there is no shell completion and no interactive mode. npm links a workspace bin only when its target exists at
+Limitations: `--home`, `--config` and `--snapshot` are honored by every
+command that resolves configuration or a snapshot (for `verify --all` the pin
+is ignored); `--quiet` suppresses the human success summary, never an error
+or an explicitly requested help/version; `--no-color` has no observable
+effect beyond acceptance because no command emits color; there is no shell
+completion and no interactive mode. npm links a workspace bin only when its target exists at
 install time, so after a fresh `npm ci` the guaranteed invocation is
 `node packages/cli/dist/main.js` (or
 `npm exec -w @nuxt-skills/cli -- nuxt-skills`); the `.bin` link appears when
@@ -827,7 +831,10 @@ every CLI diagnostic goes to stderr. Positional arguments are rejected with
 exit 2 (`USAGE_UNEXPECTED_ARGUMENT`). A clean session exits 0; a transport
 failure exits 1. Arguments are validated before the first protocol byte is
 read. The other global options are parsed for consistency but do not affect
-the M3-001 server; The server pins the session snapshot once at startup (M3-002); `--snapshot` is an override that must agree with the session pin, and `loadSession` refuses a mismatch (`SESSION_SNAPSHOT_MISMATCH`) instead of silently switching.
+the server. The server pins the session snapshot once at startup (M3-002);
+`--snapshot` is an override that must agree with the session pin, and
+`loadSession` refuses a mismatch (`SESSION_SNAPSHOT_MISMATCH`) instead of
+silently switching.
 
 ## 5. MCP server
 
@@ -1321,11 +1328,17 @@ one is major.
 - Snapshot schema versions are independent from package versions and are
   recorded in every manifest.
 
+Current contract versions in this build: core public API `apiVersion`
+`1.2.0` (§16.2), CLI contract `apiVersion` `1.3.0` with envelope
+`schemaVersion` 1, and MCP contract `apiVersion` `1.0.1` with protocol
+revisions `2025-06-18` and `2025-11-25`. The package version of all four
+workspaces is `0.0.0`; `v0.1.0` is the upcoming release (ISS-M4-008).
+
 ## 8. Core content model (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1**. This section documents the content-model API
-of `@nuxt-skills/core`. It is not a CLI or MCP surface; those remain planned
-as described above.
+of `@nuxt-skills/core`. It is not a CLI or MCP surface; those are
+documented in sections 4 and 5.
 
 ### 8.1 Documents and paths
 
@@ -1508,16 +1521,16 @@ syntax, duplicate ownership, path attacks, symlinks, encoding and size
 limits, CRLF, determinism and inert hostile content.
 
 Source-ID resolution against `sources/registry.toml` is implemented by the
-registry API in section 9. Licence policy enforcement at snapshot time,
-indexing, ranking, the CLI and MCP remain tracked by their own milestone
-issues. The snapshot store is specified in section 10.
+registry API in section 9. Licence policy enforcement at snapshot time is
+implemented in the snapshot store (section 10); indexing, ranking, the CLI
+and the MCP server are implemented in sections 12, 13, 4 and 5.
 
 ## 9. Source registry and lockfile (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for declarations, lockfile correspondence,
 SHA-256 hashing and verification of locked content. Fetching upstream content
-and the maintainer ingestion workflow are not implemented; the registry is
-read-only data.
+and the maintainer ingestion workflow are not implemented (planned for M5);
+the registry is read-only data.
 
 ### 9.1 API
 
@@ -1688,16 +1701,18 @@ never include an absolute host path.
 - The package keeps zero production dependencies and uses only the Node
   standard library.
 
-Not implemented here: network fetching, the maintainer ingestion workflow,
-indexing, ranking, the CLI and MCP. They are tracked by their own milestone
-issues; snapshot storage is implemented in section 10.
+Not part of this section: network fetching and the maintainer ingestion
+workflow (planned for M5). Indexing, ranking, the CLI and the MCP server are
+implemented in sections 12, 13, 4 and 5; snapshot storage is implemented in
+section 10.
 
 ## 10. Snapshot store (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for canonical manifests, content-addressed IDs,
 atomic staging and full verification. Authenticity (signatures and trusted
-distribution), session pinning/activation and garbage collection are later
-milestones and are not implemented here.
+distribution) and garbage collection are later milestones; session pinning
+and activation are implemented in section 11, and the shared CLI/MCP context
+is §10.10.
 
 ### 10.1 API
 
@@ -1888,8 +1903,9 @@ never include an absolute host path.
   verification.
 - **Consistency is not authenticity.** The hashes are unkeyed: a verified
   snapshot proves it agrees with its manifest, not who produced it. Signatures,
-  trusted distribution and the CLI/MCP session wiring are later milestones,
-  as is garbage collection. `meta.json` is untrusted operational data.
+  trusted distribution and garbage collection are later milestones; the CLI
+  and MCP read pinned snapshots through §10.10. `meta.json` is untrusted
+  operational data.
 
 ### 10.10 Shared pinned-snapshot context (M3-002)
 
@@ -1917,8 +1933,8 @@ opens files for reading and never writes, executes or connects.
 ## 11. Configuration and session (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for deterministic configuration resolution and
-project-local session pinning. CLI/MCP integration, signatures/trusted
-distribution and garbage collection are later milestones.
+project-local session pinning. The CLI and MCP consume it through §10.10;
+signatures/trusted distribution and garbage collection are later milestones.
 
 ### 11.1 API
 
@@ -2062,12 +2078,13 @@ label, a field and machine-readable details.
 
 - Hashes are unkeyed: integrity relative to the manifest and the session file,
   not authenticity. Signatures and trusted distribution are later milestones.
-- CLI and MCP integration (argument parsing, JSON envelopes) is not
-  implemented; the core exposes the record-based API.
+- The core exposes the record-based API; argument parsing and JSON envelopes
+  live in `@nuxt-skills/cli` (section 4).
 - Garbage collection of old snapshots and of temporary files left by a crash
   is not implemented.
-- Atomic rename semantics are verified on Linux; Windows/macOS runtime
-  behavior is not claimed until the M4 CI matrix runs.
+- Atomic rename semantics are verified on Linux; the M4 CI matrix ran the
+  advisory macOS and Windows legs and they are red and untriaged (TESTING.md
+  §3), so neither platform's runtime behavior is claimed.
 - `loadSession` checks that the pinned snapshot is installed and confined, not
   every unit hash; use `verifySnapshot`/`verify` for full content verification.
 - A symlinked entry under the pinned snapshot directory is reported as
@@ -2079,8 +2096,8 @@ label, a field and machine-readable details.
 
 Status: **implemented in M1** for code-aware tokenization and the
 content-addressed inverted index built from chunks. Query parsing and BM25
-ranking are implemented in section 13 and token-budget packing in section
-14; the CLI and MCP are later issues; the index is not persisted inside
+ranking are implemented in section 13, token-budget packing in section 14,
+and the CLI and MCP in sections 4 and 5; the index is not persisted inside
 snapshots yet.
 
 ### 12.1 API
@@ -2333,7 +2350,8 @@ never include a host path.
 
 Status: **implemented in M1** for the MVP query grammar and versioned BM25
 ranking over the inverted index. Token-budget packing is implemented in
-section 14; the CLI, the MCP server and index persistence are later issues.
+section 14 and the CLI and MCP server in sections 4 and 5; index persistence
+remains a later issue.
 
 ### 13.1 API
 
@@ -2526,9 +2544,9 @@ every matching chunk with score `0` in tie-break order.
 - No stemming, accent folding or synonym expansion (inherited from the
   tokenizer).
 - Ranking is lexical BM25 only; no embeddings, no learned re-ranking.
-- Snippets, provenance records, the CLI and the MCP server are later
-  issues; this module returns ranked records only. Packing consumes them in
-  section 14.
+- Snippets are not implemented; provenance records, the CLI and the MCP
+  server are implemented in sections 15, 4 and 5. This module returns ranked
+  records only; packing consumes them in section 14.
 - Source priority is supplied by the caller; ranking does not read the
   registry.
 - The golden fixture is a fixture corpus, not a quality claim about the final
@@ -2537,8 +2555,8 @@ every matching chunk with score `0` in tie-break order.
 ## 14. Token-budget packing (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for packing ranked hits into a token budget
-with complete provenance. Snippet extraction, citation formatting, the CLI
-and the MCP server are later issues.
+with complete provenance. Snippet extraction remains a later issue; citation
+formatting is section 15, and the CLI and MCP server are sections 4 and 5.
 
 ### 14.1 API
 
@@ -2719,8 +2737,8 @@ The normal test compares the whole file byte for byte.
 ### 14.10 Limitations
 
 - The overhead formula is an accounting contract for the documented
-  provenance prefix, not a byte-exact measurement of a renderer; the CLI/MCP
-  formatter is a later issue.
+  provenance prefix, not a byte-exact measurement of the renderer: the CLI
+  and MCP consume it (sections 4.3 and 5.2) but do not prove it byte for byte.
 - Costs depend on the tokenizer contract of the same build (API §12). The
   golden records `tokenizerVersion`; a tokenizer change changes costs even
   under the same `PACK_VERSION`.
@@ -2728,15 +2746,17 @@ The normal test compares the whole file byte for byte.
   does not rebuild the index or resolve provenance from the registry.
 - Greedy selection is not optimal and never reorders; a lower-ranked small
   chunk can be included after a higher-ranked one was skipped.
-- Snippet extraction, citation formatting, CLI/MCP rendering, index
-  persistence and provenance resolution are later issues.
+- Snippet extraction and index persistence remain later issues; citation
+  formatting and provenance resolution are section 15, and CLI/MCP rendering
+  is in sections 4 and 5.
 ## 15. Provenance resolution and citations (`@nuxt-skills/core`, implemented)
 
 Status: **implemented in M1** for resolving one source ID against a
 validated registry plus lockfile or snapshot pins, producing the canonical
 record and a stable citation, and returning content only with its licence.
 The CLI renders the record and lists the units derived from a source
-(section 4.5); MCP rendering is a later issue.
+(section 4.5), and the MCP server exposes it through `get_source` and the
+source resource (§5.2–5.3).
 
 ### 15.1 API
 
@@ -2872,9 +2892,10 @@ never include an absolute host path or environment data.
   derived from a source. Callers pass a registry and pins they already
   loaded and verified; `verifyLockedContent` (section 9.5) remains the
   content-integrity check.
-- The MCP renderer is a later issue; the CLI renders the record and the
-  derived units in section 4.5. This section fixes the core record, citation
-  and fail-closed content contract they consume.
+- The MCP server renders the record through `get_source` and the source
+  resource (§5.2–5.3); the CLI renders it and the derived units in section
+  4.5. This section fixes the core record, citation and fail-closed content
+  contract they consume.
 - Hashes are unkeyed. A consistent record proves integrity relative to the
   locked digests, not authenticity; signatures and trusted distribution are
   later milestones.
@@ -2985,8 +3006,9 @@ own `node_modules` copy, never the workspace source.
   cover the latter.
 - The contract proves the artifact's own consistency, not authenticity: the
   hashes are unkeyed, as in sections 9 and 10.
-- Runtime evidence is Linux-only; Windows and macOS are not claimed until the
-  M4 CI matrix runs.
+- Runtime evidence is Linux-only; the M4 CI matrix ran the advisory macOS and
+  Windows legs and they are red and untriaged (TESTING.md §3), so neither
+  platform is claimed.
 
 ## 17. Related documents
 

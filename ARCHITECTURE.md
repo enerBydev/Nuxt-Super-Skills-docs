@@ -1,8 +1,11 @@
 # Architecture
 
-Status: specified in M0, planned for M1–M3. This document describes the
-intended MVP architecture and the invariants that later implementation must
-preserve. Nothing in it claims that a component already exists.
+Status: specified in M0 and implemented across M1–M4; the `v0.1.0`
+release itself is still pending (ISS-M4-008). This document describes the MVP
+architecture and the invariants the implementation must preserve. The
+per-section notes record what actually exists; anything still missing is
+marked as planned. The current package version is `0.0.0`, not a shipped
+version.
 
 ## 1. Context
 
@@ -97,8 +100,9 @@ may import core and interface entry points but not the reverse.
   excluded from the ID. Builds stage in `.staging/` on the same filesystem,
   fsync, verify, then rename atomically; an existing ID is never overwritten.
   Verification recomputes the ID, every unit hash and size, and the
-  registry/lockfile/corpus provenance. Signatures, trusted distribution and
-  the CLI/MCP session wiring are later milestones; the exact contract is in
+  registry/lockfile/corpus provenance. The CLI and MCP read pinned snapshots
+  through the shared context (API.md §10.10); signatures, trusted distribution
+  and garbage collection are later milestones. The exact contract is in
   [API.md](API.md) §10.
 
 ### 4.2 Core layer (`@nuxt-skills/core`)
@@ -106,21 +110,22 @@ may import core and interface entry points but not the reverse.
 | Module | Responsibility |
 | --- | --- |
 | `config` | Resolve configuration precedence, paths and storage hash (implemented) |
-| `registry` | Load and validate source declarations and lock entries |
-| `content` | Parse skills/references metadata and build knowledge units |
-| `snapshot` | Build, verify, read and garbage-collect immutable snapshots |
+| `registry` | Load and validate source declarations and lock entries (implemented) |
+| `content` | Parse skills/references metadata and build knowledge units (implemented) |
+| `snapshot` | Build, verify and read immutable snapshots (implemented; garbage collection is planned) |
 | `session` | Verify, pin and atomically activate a project session (implemented) |
 | `tokenizer` | Deterministic Unicode-aware tokens, identifier splitting and stopwords (implemented) |
 | `index-builder` | Content-addressed inverted index from chunks (implemented) |
-| `query` | Parse a query, retrieve candidates and apply filters |
-| `ranking` | Versioned BM25-style scoring with stable tie-breakers |
+| `query` | Parse a query, retrieve candidates and apply filters (implemented) |
+| `ranking` | Versioned BM25-style scoring with stable tie-breakers (implemented) |
 | `pack` | Fit ranked chunks into a token budget with provenance overhead (implemented) |
 | `provenance` | Resolve source records into canonical citations and licence-bearing content (implemented) |
-| `observability` | Structured local logs, metrics and spans with redaction |
-| `fs-safe` | Confined path resolution, size limits and symlink policy |
-| `json` | Canonical JSON serialization for hashes and output |
+| `observability` | Structured local logs, metrics and spans with redaction (implemented) |
+| `fs-safe` | Confined path resolution, size limits and symlink policy (implemented) |
+| `json` | Canonical JSON serialization for hashes and output (implemented) |
 
-`config`, `session`, `tokenizer`, `index-builder`, `query`, `ranking`, `pack` and `provenance` are implemented in M1.
+Every module in this table is implemented and tested in the main repository
+as of M4 (the core in M1, observability in M4-004).
 
 The public boundary of the core is exactly `packages/core/src/index.ts`: it
 re-exports an explicit, grouped list of names and the package `exports` map
@@ -176,8 +181,8 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   commands; API.md §4.8–4.9). M2-007 freezes the output contract: a JSON
   Schema for the envelope and every command data shape, the executed
   error-class table and a reviewed inventory hash (API.md §3 and §7, change
-  process in `packages/cli/CONTRACT-CHANGELOG.md`). Remaining commands are
-  added by the later M2 issues.
+  process in `packages/cli/CONTRACT-CHANGELOG.md`). M3-007 adds `adapter`
+  and M3-001 `mcp`, so every command in API.md §4 is implemented.
 - `@nuxt-skills/mcp` exposes read-only tools and resources over stdio. It
   validates requests, enforces limits, calls core and serializes responses.
   It has no write tool, no shell tool and no sampling/elicitation. M3-001
@@ -200,7 +205,9 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
   freezes the wire contract (initialize, tools, resources and error codes)
   in `packages/mcp/contracts/v1/` with a reviewed `apiVersion` and the
   change process of `packages/mcp/CONTRACT-CHANGELOG.md`. The CLI reaches it
-  through `nuxt-skills mcp`.
+  through `nuxt-skills mcp`. M3-005 hardens the protocol against adversarial
+  input (pre-parse depth scanning, bounded echoes and the limits of API.md
+  §5.4).
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 
@@ -244,9 +251,11 @@ evidence (the real host loaded the installed MCP entry and completed
 
 ### 4.5 Distribution layer
 
-- npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`,
-  `@nuxt-skills/adapters`, plus the content package that carries skills,
-  references, registry and snapshots.
+- npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`
+  and `@nuxt-skills/adapters`. A separate content package that carries
+  skills, references, registry and snapshots is not implemented: the content
+  lives in this repository (`skills/`, `references/`, `sources/`,
+  `snapshots/`) and travels in the snapshot named by a release.
 - Public documentation in this repository.
 - Private engineering documentation in `docs/internal`.
 - Release artifacts with checksums and provenance; see RELEASE.md.
@@ -279,7 +288,8 @@ Snapshot
   id            "sha256:<64 hex>" over the canonical manifest
   manifest      sorted units and source pins; part of the id
   meta          creation time and tool version; excluded from the id
-  index         inverted index derived from the manifest
+  index         inverted index derived from the manifest (in memory; not
+                persisted inside snapshots yet)
 
 Session
   schemaVersion 1
@@ -290,7 +300,7 @@ Session
 
 QueryResult
   query, snapshotId, rankingVersion
-  hits[]        chunkId, docId, score (fixed rounding), sourceIds, snippet
+  hits[]        chunkId, docId, score (fixed rounding), sourceIds
   packed[]      selected hits within the token budget
 ```
 
@@ -451,7 +461,9 @@ instance.
 | `cloud` (planned, post-MVP) | Remote read-only MCP mirror | Opt-in | Shared team knowledge without local installs |
 
 The cloud profile is not part of the MVP. It must reuse the same contracts
-and remain read-only if it is ever implemented; it requires its own ADR.
+and remain read-only if it is ever implemented; it requires its own ADR. The
+offline profile is the mechanism the release will exercise: no content
+snapshot ships in a published package until ISS-M4-008.
 
 ## 10. Trust boundaries
 
