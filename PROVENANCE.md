@@ -154,11 +154,12 @@ Source material is untrusted input even when it comes from an official site.
   parsed.
 - Prompt-injection fixtures are part of the security suite.
 
-## 8. Integrity commands (planned)
+## 8. Integrity commands
 
 The core-level verification (`verifyLockedContent`) exists in M1 and is
 documented in [API.md](API.md) section 9. The user-facing CLI commands below
-remain planned until the CLI milestone.
+are implemented (API.md §4.5–4.6 and §4.8) and operate on the session-pinned
+snapshot.
 
 ```bash
 nuxt-skills verify                  # verify the pinned snapshot

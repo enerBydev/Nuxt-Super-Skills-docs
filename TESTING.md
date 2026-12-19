@@ -19,7 +19,11 @@ M3-004 adds the MCP determinism and isolation suite: byte-identical repeats
 within and across processes, one pinned snapshot per server, four concurrent
 requests and JSON-RPC correlation by id.
 The M0 documentation
-audit and its tests remain in the main repository. Two GitHub Actions
+audit and its tests remain in the main repository. M3-005 adds the adversarial
+MCP suite, M3-006 the frozen MCP contract, M4-001 the quality matrix, M4-002
+and M4-003 the release and staging policy suites, M4-004 the observability
+suites, M4-005 the benchmark policy and its ratio gate, and M4-006 the licence
+policy and secret checks. Two GitHub Actions
 workflows run the suite: `docs` (the public documentation audit and the
 toolchain on Node 22) and `ci` (a Linux, macOS and Windows matrix on Node 22,
 plus Node 24 on Linux, that runs typecheck, lint, the unit/integration suites,
@@ -105,9 +109,10 @@ both named `docs`.
   `npm ci` installs only from the committed lockfile.
 - Permissions: `contents: read` only; checkout does not persist credentials.
 
-In this public-only environment `npm test` skips exactly one test: the
-integration test that requires `docs/internal`. The skip is intentional and
-reported, not silent.
+In a public-only environment `npm test` skips the integration test that
+requires `docs/internal`; host tests also skip when their host binary is
+absent. Every skip prints its reason, so it is intentional and reported, never
+silent.
 
 ### Quality matrix (`ci.yml`, M4-001)
 
@@ -559,16 +564,18 @@ through the public core API and run the binary as a subprocess:
   byte-identical.
 
 Packaging smoke test (M2-008, implemented): `packages/cli/test/packaging.test.mjs`
-runs a real `npm pack` of `@nuxt-skills/cli` and `@nuxt-skills/core`, asserts
+runs a real `npm pack` of `@nuxt-skills/cli`, `@nuxt-skills/core`,
+`@nuxt-skills/mcp` and `@nuxt-skills/adapters`, asserts
 the CLI tarball's exact file list (compiled `dist/` JavaScript and
 declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
 test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
 It checks the packed metadata (publishable, bin, exports, types, engines, files
-and the single workspace dependency), then installs both tarballs into a
-temporary prefix with `npm install --prefix` and runs `--help`, `--version`,
-`init` (against a fixture snapshot) and `list` through the installed
-`nuxt-skills` bin, never the workspace binary; envelopes are validated with
-the installed package's own `validateEnvelope`.
+and the three workspace dependencies), then installs the four tarballs into
+a temporary prefix with `npm install --prefix` and runs `--help`,
+`--version`, `init` (against a fixture snapshot), `list` and the MCP
+`initialize`+`ping` handshake through the installed `nuxt-skills` bin, never
+the workspace binary; envelopes are validated with the installed package's
+own `validateEnvelope`.
 
 Platform matrix for this test:
 
@@ -657,10 +664,12 @@ Platform and execution evidence:
   as `requird`. Every command is exercised through the built binary in both
   output modes.
   `packages/cli/contracts/v1/errors.json` freezes the error classes: one
-  executed case per documented exit class 2/3/4/5/6 of every command with its
+  executed case per reachable documented exit class of every command with its
   exact exit code and machine code (for `doctor`, whose 4 and 5 are success
   envelopes, the problem ID that forces the diagnosis), and the classes that
-  are unreachable with the reason. The test requires every class to be
+  are unreachable with the reason. Exit 6 is unreachable from the CLI:
+  `PROTOCOL` belongs to the MCP/JSON-RPC server, which reports protocol
+  errors in-band (API §4.11), and `adapter` has no 5/6 path. The test requires every class to be
   executed or documented, runs each case as JSON and as human output, and
   asserts no stack frame and no `Error:` prefix without
   `NUXT_SKILLS_DEBUG`. Every representative invocation (JSON and human) runs
@@ -693,7 +702,8 @@ Platform and execution evidence:
   type, byte size, hash and provenance cross-checks. The schema's
   `x-revision-coverage` extension records the per-revision claim and a final
   regression asserts the executed coverage equals it. `packages/mcp/contracts/v1/protocol.schema.json`
-  is a real JSON Schema (draft 2020-12) document; `test-support/contract-schema.mjs`
+  is a real JSON Schema (draft 2020-12) document;
+  `packages/mcp/test-support/contract-schema.mjs`
   implements exactly its keywords, and an unknown-keyword walk fails on a typo.
   `contracts/v1/errors.json` freezes one executed case per error with its
   exact JSON-RPC code and message (or tool error code) and `data` key set, and
@@ -772,9 +782,9 @@ Method:
 
 Golden fixtures and the update protocol:
 
-- `fixtures/golden/search-routing.json`, `pack-routing.json` and
-  `determinism-routing.json` are reviewed artifacts, never generated
-  silently.
+- `packages/core/test/fixtures/golden/search-routing.json`,
+  `pack-routing.json` and `determinism-routing.json` are reviewed
+  artifacts, never generated silently.
 - `UPDATE_GOLDEN=1` writes `<label>.diff` and `<label>.proposed.json`
   under `reports/golden-review/` (ignored) and fails the test. No tracked file
   changes.
@@ -911,19 +921,25 @@ baseline is recorded.
 
 ## 12. Commands
 
-Implemented in M0–M1:
+Implemented (M0–M4):
 
 ```bash
 npm ci                                # locked development toolchain
-npm run build                         # build @nuxt-skills/core
-npm test                              # build, then documentation and core tests
+npm run build                         # build all four workspace packages
+npm test                              # build, then every node:test suite
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
 npm run licenses:check                # lockfile SPDX allowlist, dev dependencies included
-npm test -w @nuxt-skills/cli           # CLI skeleton, commands, frozen contract and packaging suite
+npm test -w @nuxt-skills/core         # core suites (content, registry, snapshot, session, tokenizer, query, pack, provenance, observability, determinism, security, public API)
+npm test -w @nuxt-skills/cli          # CLI commands, frozen contract, packaging and observability suites
+npm test -w @nuxt-skills/mcp          # MCP protocol, tools, resources, contract, determinism, security and observability suites
+npm test -w @nuxt-skills/adapters     # adapter install/merge/uninstall and host verification matrix
 mkdir -p dist-pack && npm pack -w @nuxt-skills/cli --pack-destination dist-pack   # inspect the published artifact
 UPDATE_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # contract change: write a review diff and fail
 UPDATE_CLI_CONTRACT=1 ACCEPT_CLI_CONTRACT=1 npm test -w @nuxt-skills/cli   # only after reviewing the diff
+UPDATE_MCP_CONTRACT=1 npm test -w @nuxt-skills/mcp   # same protocol for the MCP contract
+UPDATE_GOLDEN=1 npm test -w @nuxt-skills/core        # golden change: write a review diff and fail
+UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1 npm test -w @nuxt-skills/core   # only after reviewing the diff
 node packages/cli/dist/main.js --help  # the built binary itself
 npm run docs:audit                    # documentation audit
 npm run docs:audit:public             # public-only audit used by CI
@@ -933,21 +949,17 @@ node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
 node scripts/verify-engines.mjs      # Node >=22 engine policy
 node scripts/release-check.mjs       # offline release dry run (clean tree + build required)
 node --test test/release-check.test.mjs test/release-policy.test.mjs  # release suites
+npm run bench -- --baseline benchmark/baseline.json --fail-on-regression  # offline ratio gate
 node --test --experimental-test-coverage   # same suite with the coverage table (CI artifact)
 ```
 
-The determinism suite has no separate script: it runs inside
-`npm test` (and `npm test -w @nuxt-skills/core`).
+The determinism suites have no separate script: they run inside
+`npm test` (and `npm test -w @nuxt-skills/core` / `-w @nuxt-skills/mcp`).
 
-Planned with the runtime (M1–M5):
-
-```bash
-npm run test:security
-npm run test:coverage
-npm run test:e2e
-npm run test:host -- --host opencode
-npm run bench
-```
+There are no separate `test:security`, `test:coverage`, `test:e2e` or
+`test:host` scripts: those suites are part of each package's `npm test`
+(security and host tests) and coverage runs through
+`node --test --experimental-test-coverage`.
 
 ## 13. Flaky tests
 

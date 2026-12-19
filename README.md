@@ -5,12 +5,19 @@ for [Nuxt Super Skills](https://github.com/enerBydev/Nuxt-Super-Skills): a
 portable, versioned Nuxt fullstack knowledge pack for AI agents, exposed
 through a CLI and a read-only MCP server.
 
-**Status: M2 in progress.** M0 documentation and governance are complete and
-the M1 offline knowledge core is implemented. M2-001 adds the `nuxt-skills`
-CLI skeleton (global options, help, version, JSON envelope and exit codes);
-the CLI commands and the MCP server remain planned, and no knowledge snapshot
-ships yet. Documents state what is specified, what is planned, and what has
-been verified.
+**Status: M4 release readiness.** M0 documentation and governance are
+complete; the offline knowledge core (M1), the `nuxt-skills` CLI with every
+command implemented and a frozen output contract (M2–M3), the read-only MCP server and the host
+adapters with an evidence-backed host matrix (M3), and the release, staging,
+observability, benchmark and security work (M4) are implemented. The current
+package version is `0.0.0` and nothing is published to npm yet: `v0.1.0` is
+the upcoming release (ISS-M4-008), not a shipped version. The verified
+fixture-corpus snapshot is
+`sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
+(the ID recorded for the unreleased line; a real release will name its own
+snapshot). Only Linux is a supported platform today, and only Claude Code
+reaches capability level L2 in the host matrix. Documents state what is
+specified, what is planned, and what has been verified.
 
 ## Index
 
@@ -20,7 +27,7 @@ been verified.
 | [REQUIREMENTS.md](REQUIREMENTS.md) | Functional and non-functional requirements with verifiable criteria |
 | [PROVENANCE.md](PROVENANCE.md) | Source records, hashing, licensing and untrusted-content model |
 | [HARNESSES.md](HARNESSES.md) | Agent Skills, AGENTS.md, adapter strategy and host matrix |
-| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer and index) plus the implemented CLI skeleton contract, the implemented CLI commands, and the implemented MCP tools, resources and frozen contract (compatibility and deprecation policy in §5.6), schemas and exit codes |
+| [API.md](API.md) | Implemented core contracts (content, registry, snapshot, config, session, tokenizer/index, query/ranking, packing, provenance, snapshot context and observability), the CLI global surface and every command with its frozen output contract (§3, §7), and the MCP tools, resources and frozen wire contract (compatibility and deprecation policy in §5.6), with schemas, limits and exit codes |
 | [TESTING.md](TESTING.md) | Test pyramid, contract suites (CLI and MCP), determinism, security, host and fixture strategy |
 | [OBSERVABILITY.md](OBSERVABILITY.md) | What is monitored, measured, traced, observed and tested |
 | [RELEASE.md](RELEASE.md) | Branch topology, staging, snapshots, promotion and rollback |

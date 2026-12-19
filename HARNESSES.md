@@ -39,11 +39,14 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
 
 - Canonical format: a directory per skill with `SKILL.md` frontmatter and
   optional references.
-- Adapter behavior: copy or link into the host's skills directory, or fall
-  back to the instruction surface when the host has no skills directory.
-- The router skill is always installed; domain skills only when selected.
-- Budgets are enforced at build time: router, domain skill and reference
-  sizes are measured, not guessed.
+- Adapter behavior: the library copies a provided skill source into the
+  host's skills directory (it never links). The CLI does not pass a skill
+  source yet, so `adapter install` currently merges the instruction block and
+  the MCP entry and reports the skills surface as skipped. A host without a
+  skills directory gets the instruction block and the MCP entry, with no
+  skill files.
+- Router-always/domain-selection is not implemented, and no numeric size
+  budget is enforced: the instruction block is small by construction.
 
 ### 3.2 Instruction files
 
@@ -87,7 +90,7 @@ left unverified) by the M3-008 host-verification work, not promises.
 | Host | Instruction surface | Skills surface | MCP transport | Level | Evidence |
 | --- | --- | --- | --- | --- | --- |
 | OpenCode | `AGENTS.md` | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/hosts.test.mjs` (fixture home); L2 not claimed: `opencode mcp list --standalone` reported no servers even for a configuration the host itself wrote (2.4.3) |
-| Claude Code | `CLAUDE.md` (and `AGENTS.md` compatibility) | `skills/` (Agent Skills) | stdio | L2 | `packages/adapters/test/hosts.test.mjs` real-handshake test; transcript `ISS-M3-008:claude-code-l2` (§5.1) |
+| Claude Code | `CLAUDE.md` | `skills/` (Agent Skills) | stdio | L2 | `packages/adapters/test/hosts.test.mjs` real-handshake test; transcript `ISS-M3-008:claude-code-l2` (§5.1) |
 | Codex CLI | `AGENTS.md` | To verify (no verified directory) | stdio | L0 | Fixture-home install verified (`hosts.test.mjs`); `codex mcp list` recognises the installed entry as enabled but performs no handshake; no skills surface |
 | Gemini CLI | `GEMINI.md` | To verify (extensions are a different format) | stdio | L0 | Fixture-home install only (`hosts.test.mjs`); the `gemini` binary is absent on the evidence machine |
 | Cursor | Rules/`AGENTS.md` | To verify | stdio | L0 | To verify |
@@ -171,7 +174,7 @@ The instruction block is a signpost, not a copy of the knowledge pack:
 - It names the router skill and the MCP server.
 - It states the ownership rule: ask the router, then one domain skill.
 - It warns that retrieved content is untrusted data.
-- It stays small; exact budget is measured in M1 and ratcheted in M4.
+- It stays small; no numeric instruction budget is enforced in this release.
 
 ## 7. Adapter contract
 
@@ -196,7 +199,7 @@ user-level host configuration only: project instruction files are never
 touched. `plan` and `install --dry-run` write nothing, `install` is
 idempotent and reversible, and `--force` is required to replace unmanaged
 conflicting content. Codex CLI and Gemini CLI have no verified skills
-directory, so their skills surface is delivered through the instruction block.
+directory, so only the instruction block and the MCP entry apply to them.
 Claude Code is the only host with L2 evidence (the real host loaded the
 installed MCP entry and completed initialize + tools/list); OpenCode, Codex CLI
 and Gemini CLI remain L0/L1 and L3 is not claimed. See §5.

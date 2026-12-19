@@ -23,4 +23,4 @@ Represent installed knowledge as immutable snapshots in a content-addressed stor
 
 - Positive: reproducible retrieval, safe concurrent update, trivial rollback, tamper detection.
 - Negative: disk usage grows with retained snapshots; garbage collection is needed; index build may repeat per snapshot.
-- Mitigation: indexes live inside the snapshot; unreferenced snapshots are collected only on explicit command, never automatically while a session may reference them.
+- Mitigation: the index is derived from the snapshot (persisting it inside the snapshot is planned); unreferenced snapshots will be collected only on an explicit command, never automatically while a session may reference them (garbage collection is not implemented yet).

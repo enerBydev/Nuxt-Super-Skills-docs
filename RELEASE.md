@@ -1,8 +1,9 @@
 # Release
 
 Status: process specified in M0; the manual packaging/provenance workflow is
-implemented in M4 (ISS-M4-002) and the first real release is planned for M4
-(ISS-M4-008). No package has been published to the npm registry yet.
+implemented in M4 (ISS-M4-002). The current package version is `0.0.0`
+(unreleased) and no package has been published to the npm registry yet:
+`v0.1.0` is the upcoming release (ISS-M4-008), not a shipped version.
 
 ## 1. Versioning
 
