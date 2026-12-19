@@ -80,11 +80,12 @@ may import core and interface entry points but not the reverse.
 - `sources/registry.toml` declares sources; `sources/registry.lock.json`
   pins version, commit, retrieval date and content hash. The locked files
   live under `sources/content/<source>/`.
-- The initial package is canonical content in the main repository: the
-  router, six domain skills (`nuxt-routing`, `nuxt-data`, `nuxt-rendering`,
-  `nuxt-server`, `nuxt-testing`, `nuxt-deployment`), one reference per domain
-  and a seven-source registry (Nuxt docs and source, Vue, Vue Router, Nitro,
-  Vitest, Playwright). Because it was prepared offline, declarations omit
+- The package is canonical content in the main repository: the router,
+  eight domain skills (`nuxt-routing`, `nuxt-data`, `nuxt-rendering`,
+  `nuxt-server`, `nuxt-testing`, `nuxt-deployment`, `nuxt-modules`,
+  `nuxt-content`), one reference per domain and an eight-source registry
+  (Nuxt docs and source, Vue, Vue Router, Nitro, Vitest, Playwright, Nuxt
+  Content). Because it was prepared offline, declarations omit
   `repo` and the lockfile records `version: "unpinned"` without a `commit`:
   the documented schema does not require one for a source without a
   repository and without `pinned-commit`. No upstream version, commit or
