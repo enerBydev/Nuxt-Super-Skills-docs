@@ -270,6 +270,10 @@ emergency does not waive tests or the two-agent loop.
 - No secret in any artifact: only allowlisted build output is packed, and
   the documentation audit scans the repository text for high-confidence
   secret patterns.
+- No unreviewed licence in the dependency tree: `npm run licenses:check`
+  blocks an unknown or disallowed SPDX licence in the lockfile (development
+  dependencies included) before a release is cut. The policy is in
+  `SECURITY.md`.
 - No stored registry token: publishing authenticates with OIDC trusted
   publishing only. `.npmrc` carries reproducibility settings, never a
   credential.
