@@ -39,11 +39,13 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
 
 - Canonical format: a directory per skill with `SKILL.md` frontmatter and
   optional references.
-- Adapter behavior: copy or link into the host's skills directory, or fall
-  back to the instruction surface when the host has no skills directory.
-- The router skill is always installed; domain skills only when selected.
-- Budgets are enforced at build time: router, domain skill and reference
-  sizes are measured, not guessed.
+- Adapter behavior: the library copies a provided skill source into the
+  host's skills directory (it never links). The CLI does not pass a skill
+  source yet, so `adapter install` currently merges the instruction block and
+  the MCP entry and reports the skills surface as skipped. A host without a
+  skills directory gets the instruction block only.
+- Router-always/domain-selection is not implemented, and no numeric size
+  budget is enforced: the instruction block is small by construction.
 
 ### 3.2 Instruction files
 
@@ -196,7 +198,7 @@ user-level host configuration only: project instruction files are never
 touched. `plan` and `install --dry-run` write nothing, `install` is
 idempotent and reversible, and `--force` is required to replace unmanaged
 conflicting content. Codex CLI and Gemini CLI have no verified skills
-directory, so their skills surface is delivered through the instruction block.
+directory, so only the instruction block and the MCP entry apply to them.
 Claude Code is the only host with L2 evidence (the real host loaded the
 installed MCP entry and completed initialize + tools/list); OpenCode, Codex CLI
 and Gemini CLI remain L0/L1 and L3 is not claimed. See §5.

@@ -211,9 +211,10 @@ packing are implemented in M1. The exact contracts are in [API.md](API.md)
 
 ### 4.4 Adapter layer (`@nuxt-skills/adapters`)
 
-Adapters detect a host and install the three integration surfaces it
-supports: skills, instruction files and MCP configuration. Installs are
-idempotent, merge instead of overwrite, and are reversible. The host matrix
+Adapters detect a host and can install up to three integration surfaces:
+skills (when the caller provides a skill source), instruction files and MCP
+configuration. Installs are idempotent, merge instead of overwrite, and are
+reversible. The host matrix
 and claimed capabilities live in HARNESSES.md; unverified combinations are
 reported as experimental, not supported.
 
@@ -373,12 +374,14 @@ cannot write project files, run commands or fetch URLs.
 ### 6.4 Adapter install
 
 ```text
-detect host → plan (dry run) → merge skills, instructions and MCP config
+detect host → plan (dry run) → merge instructions and MCP config
+            (and skills when a skill source is provided)
             → write atomically → verify idempotency → report manifest
 ```
 
 Every write is preceded by a collision check and can be undone with the
-recorded plan.
+recorded plan. The CLI does not pass a skill source yet, so `adapter
+install` installs no skill files.
 
 ## 7. Invariants
 

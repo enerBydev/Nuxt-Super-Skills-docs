@@ -570,11 +570,12 @@ the CLI tarball's exact file list (compiled `dist/` JavaScript and
 declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
 test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
 It checks the packed metadata (publishable, bin, exports, types, engines, files
-and the single workspace dependency), then installs both tarballs into a
-temporary prefix with `npm install --prefix` and runs `--help`, `--version`,
-`init` (against a fixture snapshot) and `list` through the installed
-`nuxt-skills` bin, never the workspace binary; envelopes are validated with
-the installed package's own `validateEnvelope`.
+and the three workspace dependencies), then installs the three tarballs into
+a temporary prefix with `npm install --prefix` and runs `--help`,
+`--version`, `init` (against a fixture snapshot), `list` and the MCP
+`initialize`+`ping` handshake through the installed `nuxt-skills` bin, never
+the workspace binary; envelopes are validated with the installed package's
+own `validateEnvelope`.
 
 Platform matrix for this test:
 
@@ -663,10 +664,12 @@ Platform and execution evidence:
   as `requird`. Every command is exercised through the built binary in both
   output modes.
   `packages/cli/contracts/v1/errors.json` freezes the error classes: one
-  executed case per documented exit class 2/3/4/5/6 of every command with its
+  executed case per reachable documented exit class of every command with its
   exact exit code and machine code (for `doctor`, whose 4 and 5 are success
   envelopes, the problem ID that forces the diagnosis), and the classes that
-  are unreachable with the reason. The test requires every class to be
+  are unreachable with the reason. Exit 6 is unreachable from the CLI:
+  `PROTOCOL` belongs to the MCP/JSON-RPC server, which reports protocol
+  errors in-band (API §4.11), and `adapter` has no 5/6 path. The test requires every class to be
   executed or documented, runs each case as JSON and as human output, and
   asserts no stack frame and no `Error:` prefix without
   `NUXT_SKILLS_DEBUG`. Every representative invocation (JSON and human) runs

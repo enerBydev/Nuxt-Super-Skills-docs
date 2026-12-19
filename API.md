@@ -191,10 +191,13 @@ sanitized token.
 Exit mapping: `UsageError` → 2, `NotFoundError` → 3, `IntegrityError` → 4,
 `UnavailableError` → 5, `ProtocolError` → 6, `InternalError` → 1 and any
 unexpected thrown value → 1. Only codes declared in section 2 can be
-returned. Every class is reachable: 0 for success, 2 for usage errors, 3 for
-unknown IDs, 4 for integrity failures, 5 for missing resources and 6 for
-protocol errors (MCP). The total mapping is unit-tested, and the frozen
-contract suite executes each documented class.
+returned. Classes 0–5 are emitted by the CLI today: 0 success, 2 usage
+errors, 3 unknown IDs, 4 integrity failures and 5 missing resources. Code 6
+is declared for MCP/JSON-RPC protocol errors, but the MCP server reports them
+in-band as JSON-RPC error responses and the CLI exits 0 or 1 (§4.11); no CLI
+command throws `ProtocolError`, so 6 is reserved and not currently emitted.
+The total mapping is unit-tested, and the frozen contract suite executes
+every reachable class and records 6 as unreachable with its reason.
 
 Limitations: `--home`, `--config` and `--snapshot` are honored by every
 command that resolves configuration or a snapshot (for `verify --all` the pin
@@ -753,11 +756,14 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   (from `HOST_VERIFICATION`: L2 for Claude Code after the real host handshake,
   L0/L1 elsewhere) and every inspected path with its kind.
 - `plan` prints the install plan: every path (instruction file, MCP config,
-  skill files, manifest and backups), the action per path, before/after
-  SHA-256 and an exact unified diff. It writes nothing.
+  skill files when a skill source is provided, manifest and backups), the
+  action per path, before/after SHA-256 and an exact unified diff. It writes
+  nothing.
 - `install` performs that plan: the instruction block is merged between
   versioned markers, the MCP entry is merged into the host document
-  (JSON/JSONC or TOML) and skill directories are copied. It is idempotent
+  (JSON/JSONC or TOML) and skill directories are copied when a skill source
+  is provided (the CLI passes none, so its skills surface is skipped). It is
+  idempotent
   (a second install changes no byte), atomic (temporary file, fsync, rename)
   and reversible (original bytes are backed up under
   `<home>/adapters/<host>/files/<sha256>.orig`). An unmanaged collision is
@@ -1268,8 +1274,6 @@ one is major.
 - Scores rounded to six decimals before sorting and serialization.
 - Ordering: score descending, source priority descending, document ID
   ascending, chunk ordinal ascending.
-- Snippets are computed from the snapshot text by fixed character windows,
-  not by locale-aware word segmentation.
 - Serialized paths are POSIX on every platform: every path in JSON data goes
   through `toPosixPath`, which replaces backslashes with `/`. Executed
   evidence is Linux-only, including a home directory whose name contains a
@@ -2342,8 +2346,8 @@ never include a host path.
   source chunks catches it.
 - Chunking and persistence of the index in snapshots are later issues;
   query syntax, BM25 ranking and filters are documented in section 13.
-- Positions are token indices; snippet character offsets come from the token
-  records, not from the index.
+- Positions are token indices, not character offsets, and there is no snippet
+  layer in this build.
 - Hashes are unkeyed: integrity, not authenticity.
 - The index is built and verified in memory; there is no on-disk layout.
 ## 13. Query parsing and BM25 ranking (`@nuxt-skills/core`, implemented)

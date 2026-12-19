@@ -232,7 +232,9 @@ reports/
   offending unit path);
 - the derived in-memory index state (`ready`, `invalid` or `unavailable`);
   nothing is persisted in this build;
-- documentation submodule presence: public required, internal informational;
+- documentation submodule presence and readability for both submodules,
+  reported as warnings: public is expected in the main repository, internal
+  is informational only;
 - permissions of the config, session, store and session directory;
 - one entry per problem with severity, message, exact remediation command and
   a `remediationExecutable` marker.
