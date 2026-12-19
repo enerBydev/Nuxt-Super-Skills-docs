@@ -461,12 +461,15 @@ instance.
 | --- | --- | --- | --- |
 | `local` | Project `.nuxt-skills/` and/or `NUXT_SKILLS_HOME` | None during query/get | Development and tests on a working tree |
 | `offline` | Installed package snapshot | None | Air-gapped or privacy-sensitive use |
-| `cloud` (planned, post-MVP) | Remote read-only MCP mirror | Opt-in | Shared team knowledge without local installs |
+| `cloud` (no-go for the MVP line, [ADR-0013](adr/0013-cloud-profile-decision.md)) | Remote read-only MCP mirror (not built) | Opt-in (not available) | Shared team knowledge without local installs |
 
-The cloud profile is not part of the MVP. It must reuse the same contracts
-and remain read-only if it is ever implemented; it requires its own ADR. The
-offline profile is the mechanism the release will exercise: no content
-snapshot ships in a published package until ISS-M4-008.
+The cloud profile is not part of the MVP. ADR-0013 records a no-go decision
+after the ISS-M5-006 spike, with explicit conditions to reopen (operator,
+OIDC, consent, privacy policy, remote contract suite, proven local fallback,
+real WAN evidence, availability SLO). If it is ever implemented it must reuse
+the same contracts and remain read-only. The offline profile is the mechanism
+the release will exercise: no content snapshot ships in a published package
+until ISS-M4-008.
 
 ## 10. Trust boundaries
 
