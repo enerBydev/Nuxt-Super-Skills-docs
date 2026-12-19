@@ -285,6 +285,7 @@ Exact pending remote steps, in order, after the promotion decision:
 | Changelog updated | Developer | `CHANGELOG.md` diff |
 | Version bumped in every package | Developer | `package.json` diff |
 | Snapshot built and verified | Developer | Snapshot ID and `verify` output |
+| Snapshot published and lockfile aligned (`publish:snapshot:check`, then `publish:snapshot`) | Developer | Distribution store ID and the reviewed lockfile diff |
 | Source registry refreshed and reviewed (`npm run ingest:check`, then a reviewed `ingest:update`/`ingest:apply`) | Developer | Registry/lockfile diff with version, commit, licence, size and hash |
 | Release notes include snapshot ID, limitations and rollback command | Developer | PR description |
 | Artifacts checksummed and provenance attached | CI | Release page |
@@ -325,6 +326,25 @@ files. Network access needs `--network` plus `NUXT_SKILLS_NETWORK=1`; the normal
 never enables it. Credentials come from the environment
 (`NUXT_SKILLS_HTTP_AUTHORIZATION`) and are never written to the repository or to
 the review directory.
+
+Then build and publish the snapshot with the maintainer tool of API.md §10.11:
+
+```bash
+npm run build
+node scripts/build-snapshot.mjs --corpus . --store snapshots
+npm run publish:snapshot:check -- --snapshot snapshots/sha256-<hex>   # writes nothing
+npm run publish:snapshot -- --snapshot snapshots/sha256-<hex>         # store + lockfile
+```
+
+`--publish` refuses a snapshot whose manifest identity, unit hashes,
+registry/lockfile or manifest source pins do not verify; it installs the
+snapshot into the content-addressed distribution store (an identical
+republish reuses the same ID and entry) and leaves every previous snapshot in
+place, so `snapshot activate <previous-id>` remains the rollback. It prints the
+unified lockfile diff and the per-source summary that the release PR must
+review, and when the committed `sources/registry.lock.json` already matches
+the snapshot nothing is rewritten. The store is local: the script never
+uploads or publishes to a registry.
 
 ## 7. Rollback
 

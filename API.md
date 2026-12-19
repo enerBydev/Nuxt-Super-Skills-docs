@@ -1749,7 +1749,10 @@ Limitations: network mode fetches one document per source
 archives - use `--bundle` with a checkout at the pinned commit. It does not crawl,
 convert HTML or discover licences from upstream files; the observed licence is
 recorded in `bundle.json` by the maintainer. Adding a source that is absent from the
-lockfile is supported; removing a source is a reviewed registry edit.
+lockfile is supported; removing a source is a reviewed registry edit. After the
+reviewed pair is installed, build the snapshot and publish it with
+`scripts/publish-snapshot.mjs` (§10.11): publication re-verifies the pair and
+keeps `sources/registry.lock.json` equal to the manifest.
 
 Not part of this section: indexing, ranking, the CLI, the MCP server and
 snapshot storage (sections 12, 13, 4, 5 and 10). The runtime never fetches
@@ -1761,8 +1764,8 @@ network opt-in.
 Status: **implemented in M1** for canonical manifests, content-addressed IDs,
 atomic staging and full verification. Authenticity (signatures and trusted
 distribution) and garbage collection are later milestones; session pinning
-and activation are implemented in section 11, and the shared CLI/MCP context
-is §10.10.
+and activation are implemented in section 11, the shared CLI/MCP context is
+§10.10, and the maintainer publication workflow is §10.11 (M5-002).
 
 ### 10.1 API
 
@@ -1905,6 +1908,7 @@ locked content; snapshot rules do not contradict it.
 ```bash
 node scripts/build-snapshot.mjs  [--corpus <dir>] [--store <dir>] [--json] [--quiet]
 node scripts/verify-snapshot.mjs [--store <dir>] [--id <sha256:...>] [--json] [--quiet]
+node scripts/publish-snapshot.mjs [--check|--publish|--dry-run] --snapshot <dir> [--id <sha256:...>] [--store <dir>] [--json] [--quiet]
 ```
 
 Defaults: corpus `packages/core/test/fixtures/corpus`, store `snapshots/`
@@ -1979,6 +1983,62 @@ characters). Failures use `SnapshotContextError` with the stable codes
 `SNAPSHOT_DOCUMENT_ID_INVALID`; filesystem, configuration, session and
 snapshot errors keep their own core types. The context is read-only: it
 opens files for reading and never writes, executes or connects.
+
+### 10.11 Maintainer snapshot publication workflow (M5-002)
+
+`scripts/publish-snapshot.mjs` publishes only a verified, immutable snapshot
+with a coherent lockfile. It is a maintainer tool, not part of the CLI or the
+MCP server, and it never touches the network.
+
+| Command | Effect |
+| --- | --- |
+| `npm run publish:snapshot:check -- --snapshot <dir>` | Validate the candidate and the repository; write nothing. Exit 0 when the lockfile is current, 1 on drift, 4 invalid, 5 unavailable. |
+| `npm run publish:snapshot -- --snapshot <dir>` | Publish the verified snapshot into `snapshots/` and refresh `sources/registry.lock.json`. |
+
+Options: `--id <sha256:...>` requires an exact ID; `--store <dir>` selects the
+distribution store (default `snapshots/`); `--dry-run` is the default mode and
+prints the same review without writing; `--json` emits one object without host
+paths; `--quiet` suppresses the summary. The candidate may be a store entry or
+any copied bundle; when its directory name is `sha256-<hex>` that ID must
+match the manifest. In `--check` mode, exit 1 (and JSON `ok: false`) means the
+candidate is valid but the repository lockfile would change; an invalid
+candidate is exit 4.
+
+Validation happens before any write:
+
+- `verifySnapshot` checks manifest identity, the exact unit set, every unit
+  hash and size, and the registry/lockfile/corpus provenance.
+- `verifyLockedContent` runs on the snapshot's own registry and lockfile and
+  again on the repository with the candidate lockfile.
+- Every manifest source pin must equal the projection of the repository
+  registry plus the candidate lockfile (ID, version, commit, retrieval date,
+  aggregate hash, snapshot path, URL and licence).
+- The current repository registry/lockfile/content pair must itself verify. A
+  stale or tampered base is refused instead of being silently overwritten.
+
+Publication:
+
+- The snapshot is staged with `stageSnapshot` and committed with
+  `commitSnapshot`. An identical republish produces the same `sha256:` ID and
+  reuses the single store entry; an existing invalid entry is never
+  overwritten, and no other snapshot is removed, so the previous ID stays
+  available for `snapshot activate` (rollback).
+- The lockfile is replaced after the commit with an fsync'd temporary file and
+  a rename. The written bytes are exactly the snapshot's
+  `sources/registry.lock.json` unit, so a rebuild from the repository
+  reproduces the same snapshot ID; the file is re-parsed and re-verified after
+  the rename.
+- The unified diff and a per-source summary (version, commit, retrieval date,
+  content hash, snapshot path and file count) are printed for PR review, and
+  are part of the `--json` object.
+
+Limitations: the distribution store is local; the script does not upload,
+download or publish to a remote registry (release artifacts are assembled by
+`scripts/release-check.mjs`). Garbage collection does not exist, so snapshots
+accumulate until a future explicit command removes them. The tool cannot
+repair a stale repository pair: run the ingestion workflow first. Publication
+is not transactional with the lockfile write, so a failure after the commit
+leaves the immutable snapshot installed and the command can be repeated.
 
 ## 11. Configuration and session (`@nuxt-skills/core`, implemented)
 
