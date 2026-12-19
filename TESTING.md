@@ -22,8 +22,9 @@ The M0 documentation
 audit and its tests remain in the main repository. M3-005 adds the adversarial
 MCP suite, M3-006 the frozen MCP contract, M4-001 the quality matrix, M4-002
 and M4-003 the release and staging policy suites, M4-004 the observability
-suites, M4-005 the benchmark policy and its ratio gate, and M4-006 the licence
-policy and secret checks. Two GitHub Actions
+suites, M4-005 the benchmark policy and its ratio gate, M4-006 the licence
+policy and secret checks, and M5-003 the retrieval evaluation harness with
+its golden and holdout sets and the baseline decision gate. Two GitHub Actions
 workflows run the suite: `docs` (the public documentation audit and the
 toolchain on Node 22) and `ci` (a Linux, macOS and Windows matrix on Node 22,
 plus Node 24 on Linux, that runs typecheck, lint, the unit/integration suites,
@@ -243,6 +244,78 @@ scaling, other tenants and disk caches are outside the measurement, and they
 can move a ratio by more than 20% without any code change. A provisional or
 noisy baseline cannot gate; re-register it on a quiet host. The benchmark
 measures the runtime primitives, not a host model's answer.
+
+### Retrieval evaluation harness (M5-003, implemented)
+
+Command: `npm run eval` (or `node scripts/eval.mjs`); the golden and
+holdout sets and the registered baseline live in `eval/`.
+
+The harness is offline and deterministic: it builds the real repository
+corpus into a snapshot with fixed metadata, chunks every indexed unit by
+paragraph, builds the inverted index and ranks each query with the production
+`parseQuery` + `rankIndex` pipeline (`limit` 50, the documented maximum). No
+query, document or result leaves the machine.
+
+Query sets:
+
+- `eval/golden.json`: 37 reviewed queries covering routing, data, rendering,
+  server, testing, deployment, identifiers (`useFetch`, `definePageMeta`,
+  `defineEventHandler`), `skill:`/`source:` filters and edge cases (empty
+  query, stopwords only, an unknown filter, case folding, identifier
+  separator equivalence). Every entry declares its category, the corpus paths
+  it was derived from (its provenance) and its expected relevant document
+  IDs; a chunk ID is also accepted. Relevance means "answers the query": the
+  owning domain skill and/or its long-form reference, never the dispatch-only
+  router.
+- `eval/holdout.json`: a separate reviewed set, never used to choose
+  queries, weights or tie-breakers. The harness scans core, CLI, MCP, adapter
+  source, scripts and tests for a reference to it (only the harness and its
+  policy test may name it), rejects any query duplicated from the golden set
+  and reports its metrics separately, never combined.
+
+Metrics, per query and aggregated as a plain mean over the queries with at
+least one expected relevant ID:
+
+- recall@k (k = 1, 3, 5, 10): expected relevant IDs matched by the first k
+  hits divided by the number of expected IDs;
+- reciprocal rank: 1/rank of the first relevant hit (0 when none);
+- MRR: mean reciprocal rank.
+
+Expected-empty queries (the empty query, stopwords only, a filter that matches
+nothing) assert zero hits, are reported as `empty:ok`/`empty:FAIL` and are
+excluded from the means. Values are rounded to six decimals. A relevant ID
+that no longer exists in the corpus is a hard error, never a silent zero.
+
+Determinism: three independent executions (fresh snapshot, index and
+ranking) must produce identical per-query metrics and index ID. The report
+carries the three digests and a difference fails the run.
+
+Baseline and decision: `eval/baseline.json` records `RANKING_VERSION`
+(`bm25-v1`), the query-set digest, the index ID, the aggregate metrics and
+every per-query metric. `--check` (the default) compares against it and exits
+1 on any change (a metric, the ranking version, the query set or the corpus)
+with a delta table and a `DECISION REQUIRED` message. A reviewer accepts the
+new numbers with `npm run eval:accept -- --note "<why>"`, which rewrites the
+baseline with the note; `--baseline` prints the current metrics without
+comparing and `--json` emits the machine-readable report. `--holdout`
+evaluates the holdout set.
+
+Registered baseline (2026-12-19, Linux x64, 4 CPUs, Node 24.22.3, ranking
+`bm25-v1`, 20 documents, 515 chunks, index
+`sha256:904b9da74a7a17ed16d12170f5342109ced2403b4edf679ec9c3e5ccfdc89afb`):
+recall@1 = recall@3 = recall@5 = 0.514706, recall@10 = 0.553922, MRR =
+0.975490 over 34 scored queries (3 expected-empty). Holdout: recall@1/3/5 =
+0.483333, recall@10 = 0.616667, MRR = 1.000000 over 10 queries.
+
+Limitations: the corpus is small and the judgments are document-level, so a
+single document's many chunks can fill the top-k and cap recall even when the
+first answer is rank 1 (the baseline shows exactly that: MRR 0.975 with
+recall@10 0.554). Recall judges a document as relevant as a whole; it does
+not prove that the best chunk, or a correct answer, was retrieved. The source
+digests are short provenance stubs, and `source:` metadata follows the
+benchmark's first-source attribution for multi-source documents. The set is
+maintained by hand: a corpus change that removes an expected ID fails the
+harness and requires a reviewed query-set update plus a new baseline.
 
 ## 4. Unit tests
 
