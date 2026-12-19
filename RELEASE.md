@@ -211,16 +211,15 @@ remote steps that happen on `main` after promotion.
 
 - Release snapshot:
   `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
-  (the verified fixture-corpus snapshot; the installed session records it
-  independently of the package version).
-- Contract versions: core public API `apiVersion` 1.2.0 and CLI contract
-  `apiVersion` 1.3.1 with envelope `schemaVersion` 1 are unchanged. The MCP
-  contract is `apiVersion` 2.0.0 (major: `-32001` now only reports a
+  is test-only and is never the release content.
+- Contract versions: core public API `apiVersion` 1.3.0, CLI contract
+  `apiVersion` 1.4.0 with envelope `schemaVersion` 1, and the MCP contract
+  is `apiVersion` 2.0.0 (major: `-32001` now only reports a
   malformed `protocolVersion` as `PROTOCOL_VERSION_INVALID`; the
   unsupported-revision error and `data.requested` were removed, and
   `get_doc` responses are bounded at 1 MiB) with protocol revisions
   `2025-06-18` and `2025-11-25`. The package versions they report move to
-  `0.1.0`; no CLI exit code or envelope changes.
+  `0.1.0`.
 - Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
   previous CLI package version). `activate` never rewrites
   `nuxt-skills.toml`: realign the managed `snapshot` assignment, for example

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: specified in M0 and implemented across M1–M4; the `0.1.0`
+Status: specified in M0 and implemented across M1–M5; the `0.1.0`
 release candidate is prepared and the `v0.1.0` tag is still pending the
 remote steps of ISS-M4-008. This document describes the MVP architecture and
 the invariants the implementation must preserve. The per-section notes record
@@ -252,11 +252,13 @@ evidence (the real host loaded the installed MCP entry and completed
 
 ### 4.5 Distribution layer
 
-- npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`
-  and `@nuxt-skills/adapters`. A separate content package that carries
-  skills, references, registry and snapshots is not implemented: the content
-  lives in this repository (`skills/`, `references/`, `sources/`,
-  `snapshots/`) and travels in the snapshot named by a release.
+- npm packages: `@nuxt-skills/core`, `@nuxt-skills/content`,
+  `@nuxt-skills/cli`, `@nuxt-skills/mcp` and `@nuxt-skills/adapters`.
+  The content package carries the verified canonical snapshot (manifest,
+  meta, units, sources registry/lock/content) built from this repository's
+  `skills/`, `references/` and `sources/`; the CLI depends on it, so
+  `init` and `update` install and pin that snapshot offline. The snapshot
+  store under `snapshots/` stays a local generated artifact.
 - Public documentation in this repository.
 - Private engineering documentation in `docs/internal`.
 - Release artifacts with checksums and provenance; see RELEASE.md.
@@ -264,33 +266,43 @@ evidence (the real host loaded the installed MCP entry and completed
 ## 5. Data model
 
 ```text
-SourceRecord
-  id            stable slug, unique in the registry
-  title, kind   human name and category (official-docs, spec, repo, article)
+SnapshotSourcePin                 one pinned source in a manifest
+  id            stable source slug, unique in the snapshot
+  version       upstream version or "unpinned"
+  commit        upstream commit, or null
+  retrievedAt   ISO-8601 retrieval date
+  contentSha256 aggregate hash of the locked source content
+  snapshotPath  path of the source content inside the snapshot
   url           canonical public URL
-  repo          optional upstream repository
-  version       upstream version or tag
-  commit        upstream commit
   license       SPDX expression
-  retrievedAt   ISO-8601 date of retrieval
-  contentSha256 hash of the retrieved bytes
-  snapshotPath  path inside the snapshot
 
-KnowledgeUnit
-  id            "<kind>:<repo-relative path>"
-  kind          skill | reference
-  title, headings
-  sourceIds[]   must resolve in the registry
-  license
-  textSha256    hash of normalized UTF-8 text
-  chunks[]      deterministic heading-aware segments
+SnapshotUnit                       one stored file
+  path          POSIX path relative to the snapshot root; the public
+                document ID is the same path without the content/ prefix
+  kind          skill | reference | source | registry | lock
+  sha256        SHA-256 over the exact stored bytes
+  bytes         exact stored byte length
+  text          true when the bytes are strict UTF-8 text without NUL
+  sourceIds[]   source IDs backing the unit, sorted and unique
+  license       redistributed licence, or null for registry and lock units
+
+SnapshotManifest                   canonical JSON; its bytes are the identity
+  schema        { name: "nuxt-skills-snapshot", version: 1 }
+  sources[]     SnapshotSourcePin, sorted by ID
+  units[]       SnapshotUnit, sorted by path and unique
 
 Snapshot
   id            "sha256:<64 hex>" over the canonical manifest
-  manifest      sorted units and source pins; part of the id
+  directory     <store>/sha256-<64 hex>/ with manifest.json, meta.json,
+                content/ and sources/
   meta          creation time and tool version; excluded from the id
-  index         inverted index derived from the manifest (in memory; not
-                persisted inside snapshots yet)
+  index         inverted index derived in memory from the manifest
+                (not persisted inside snapshots)
+
+Document and chunk IDs
+  documentId    SnapshotUnit path without the content/ prefix
+  chunkId       "<documentId>#<ordinal>"; this build indexes one chunk per
+                document (ordinal 0) until heading-aware chunking exists
 
 Session
   schemaVersion 1
@@ -300,16 +312,27 @@ Session
   configHash    sha256 of the home, store and session path
 
 QueryResult
-  query, snapshotId, rankingVersion
-  hits[]        chunkId, docId, score (fixed rounding), sourceIds
-  packed[]      selected hits within the token budget
+  query, rankingVersion, totalHits
+  hits[]        chunkId, documentId, ordinal, score (fixed rounding),
+                skill, source, sourcePriority
+
+PackResult
+  packVersion, maxTokens, usedTokens, remainingTokens, totalHits,
+  packedCount, reason
+  packed[]      chunkId, documentId, ordinal, score, skill, source,
+                sourcePriority, sourceIds, licence, contentTokens,
+                overheadTokens, totalTokens, overhead, text
 ```
 
-IDs are content-derived where possible. Paths are repository-relative and
-POSIX-normalized in every serialized structure, independent of the host
-operating system. The quality matrix in `ci` runs Linux, macOS and Windows;
-only Linux is green and a support claim, while the advisory macOS and Windows
-legs are currently red until triaged (see [TESTING.md](TESTING.md) §3).
+The snapshot ID is content-derived from the canonical manifest; document IDs
+are path-derived and chunk IDs add the ordinal. `SnapshotUnit.kind` is the
+closed set `SNAPSHOT_UNIT_KINDS` exported by `@nuxt-skills/core`, and
+`test/docs-claims.test.mjs` keeps this document equal to it. Paths are
+repository-relative and POSIX-normalized in every serialized structure,
+independent of the host operating system. The quality matrix in `ci` runs
+Linux, macOS and Windows; only Linux is green and a support claim, while the
+advisory macOS and Windows legs are currently red until triaged (see
+[TESTING.md](TESTING.md) §3).
 
 ## 6. Primary flows
 

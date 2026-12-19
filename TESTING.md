@@ -30,7 +30,9 @@ toolchain on Node 22) and `ci` (a Linux, macOS and Windows matrix on Node 22,
 plus Node 24 on Linux, that runs typecheck, lint, the unit/integration suites,
 the contract, determinism and security suites, the public audit and a coverage
 artifact). Only the Linux legs are green and a support claim today; the
-advisory macOS and Windows legs are currently red; see §3.
+advisory macOS and Windows legs are currently red; see §3. The Linux-only
+`eval` and `benchmark` jobs gate retrieval quality and hot-path ratios and
+upload their reports.
 
 ## 1. Principles
 
@@ -208,36 +210,45 @@ Methodology:
 - A baseline is registered only from runs that are valid, and only after
   three of them (`--register` runs three attempts by default, refuses to write
   without three valid runs unless `--allow-provisional` is passed, and marks a
-  baseline with fewer than three as `provisional`). The baseline stores the
-  median p50/p95/p99, the per-run p50/p95/p99, the worst lane ratio, the
-  spread between its own runs and the environment fingerprint (Node major,
-  platform, architecture, CPU count and model). A non-provisional baseline
-  must carry the per-run p50s, and an empty `benchmarks` object is rejected;
-  both schema rules are enforced by the policy test. A provisional baseline is
+  baseline with fewer than three as `provisional`). Registration also marks
+  the baseline `provisional` when any row's between-run p50 spread exceeds the
+  noise ceiling: a clean label over a row that can never gate would be a false
+  green. The baseline stores the median p50/p95/p99, the per-run p50/p95/p99,
+  the worst lane ratio, the p50 and p95 spreads between its own runs and the
+  environment fingerprint (Node major, platform, architecture, CPU count and
+  model). A non-provisional baseline must carry the per-run p50s and no row
+  above the ceiling, and an empty `benchmarks` object is rejected; every
+  schema rule is enforced by the policy test. A provisional baseline is
   always inconclusive: it can inform, never gate.
 - The gate compares p50 ratios, never absolute milliseconds. A ratio at or
   above 1.20 fails (`--fail-on-regression`): the 20% budget is consumed at the
-  boundary, so 1.19 passes and 1.20 fails. A run outside its noise ceiling, a
-  different environment fingerprint, a changed workload definition, a
-  baseline row missing from the run or a baseline row that itself varies more
-  than the ceiling makes the gate inconclusive, never a false pass or a false
-  failure. A missing baseline file is a policy error (exit 2), not a crash.
-  `--simulate-regression` bypasses run validity and row reliability on
+  boundary, so 1.19 passes and 1.20 fails. REQ-NF-006 asks the regression test
+  to compare p95, so the gate also computes a p95 ratio with the same budget
+  (DEC-018): a p95 regression fails only when that row's baseline p95 spread is
+  measured and within the ceiling, and a p95 that cannot be gated is reported
+  as such, never as a pass. A run outside its noise ceiling, a different
+  environment fingerprint, a changed workload definition, a baseline row
+  missing from the run or a baseline row that itself varies more than the
+  ceiling makes the gate inconclusive, never a false pass or a false failure;
+  when no row is gateable for either statistic the gate says "no gateable
+  rows" explicitly. A missing baseline file is a policy error (exit 2), not a
+  crash. `--simulate-regression` bypasses run validity and row reliability on
   purpose: it proves the threshold arithmetic, not the measurement.
 
 Registered baseline (2026-12-18, Linux x64, 4 CPUs, Node 24, AMD Ryzen 3
-3200G; load average at registration 0.51-0.94 over 1 minute, 0.89-0.96 over
-5 and 4.08-4.18 over 15): 5 valid runs out of 5. p50/p95 in milliseconds:
-`corpus-load` 0.624/0.792, `snapshot-build` 23.682/32.502, `snapshot-verify`
-2.650/3.172, `index-build` 10.258/11.901, `query-rank` 0.517/0.571, `pack`
-11.607/12.739, `mcp-roundtrip` 11.563/13.359. Even on a quiet host the
-between-run spread of the p50 exceeds the 10% ceiling for six of the seven
-benchmarks (17-52%; `snapshot-build` is 5.6%), so only that row is gated. The
-same code measured 38.8 ms and 25.6 ms for `snapshot-build` in two
-consecutive valid runs earlier, so disk-bound rows can still drift beyond the
-baseline's own spread. On GitHub runners the environment fingerprint differs,
-so the job is a recorded, inconclusive run until a runner baseline is
-registered. That is the documented bootstrap, not a pass.
+3200G; 5 valid runs out of 5): p50/p95 in milliseconds were `corpus-load`
+0.624/0.792, `snapshot-build` 23.682/32.502, `snapshot-verify` 2.650/3.172,
+`index-build` 10.258/11.901, `query-rank` 0.517/0.571, `pack`
+11.607/12.739 and `mcp-roundtrip` 11.563/13.359. It is now marked
+**provisional**: the p50 between-run spread exceeds the 10% ceiling for six of
+the seven benchmarks (17-52%; only `snapshot-build` is 5.6%) and the recorded
+workload predates the shared one-chunk-per-document retrieval pipeline (45
+chunks then, 9 now), so its rows are history rather than a gate. The same code
+measured 38.8 ms and 25.6 ms for `snapshot-build` in two consecutive valid
+runs earlier, so disk-bound rows can drift beyond the baseline's own spread.
+On GitHub runners the environment fingerprint differs, so the job is a
+recorded, inconclusive run until a runner baseline is registered. That is the
+documented bootstrap, not a pass.
 
 Limitations: the baseline is scoped to one environment class; CPU frequency
 scaling, other tenants and disk caches are outside the measurement, and they
@@ -248,13 +259,19 @@ measures the runtime primitives, not a host model's answer.
 ### Retrieval evaluation harness (M5-003, implemented)
 
 Command: `npm run eval` (or `node scripts/eval.mjs`); the golden and
-holdout sets and the registered baseline live in `eval/`.
+holdout sets and both registered baselines live in `eval/`. The `eval` job in
+`.github/workflows/ci.yml` runs on Ubuntu with Node 22, is bounded to 20
+minutes, gates both sets and uploads `eval-report.json` and
+`eval-holdout-report.json`.
 
 The harness is offline and deterministic: it builds the real repository
-corpus into a snapshot with fixed metadata, chunks every indexed unit by
-paragraph, builds the inverted index and ranks each query with the production
-`parseQuery` + `rankIndex` pipeline (`limit` 50, the documented maximum). No
-query, document or result leaves the machine.
+corpus into a snapshot with fixed metadata and indexes it through the same
+shared retrieval pipeline as the CLI and the MCP server (`catalogueSnapshot`
+→ one chunk per document → `indexDocuments` → `searchDocuments`, `limit` 50,
+the documented maximum). The harness therefore measures the shipped product,
+not a paragraph-chunked variant; a cross-check test compares its index units
+with the MCP server's for the same snapshot. No query, document or result
+leaves the machine.
 
 Query sets:
 
@@ -267,17 +284,21 @@ Query sets:
   IDs; a chunk ID is also accepted. Relevance means "answers the query": the
   owning domain skill and/or its long-form reference, never the dispatch-only
   router.
-- `eval/holdout.json`: a separate reviewed set, never used to choose
-  queries, weights or tie-breakers. The harness scans core, CLI, MCP, adapter
-  source, scripts and tests for a reference to it (only the harness and its
-  policy test may name it), rejects any query duplicated from the golden set
-  and reports its metrics separately, never combined.
+- `eval/holdout.json`: a separate reviewed set with its own baseline
+  (`eval/baseline-holdout.json`, gated by `--holdout --check`), never used to
+  choose queries, weights or tie-breakers. The harness scans core, CLI, MCP,
+  adapter source, scripts and tests for a reference to it (only the harness
+  and its policy test may name it), rejects any query duplicated from the
+  golden set and reports its metrics separately, never combined.
 
 Metrics, per query and aggregated as a plain mean over the queries with at
 least one expected relevant ID:
 
 - recall@k (k = 1, 3, 5, 10): expected relevant IDs matched by the first k
   hits divided by the number of expected IDs;
+- precision@k (k = 1, 3, 5, 10): the same matched IDs divided by k;
+- nDCG@10: binary gains (one per newly matched expected ID) discounted by
+  `log2(rank + 1)`, divided by the ideal ordering of the expected IDs;
 - reciprocal rank: 1/rank of the first relevant hit (0 when none);
 - MRR: mean reciprocal rank.
 
@@ -290,28 +311,40 @@ Determinism: three independent executions (fresh snapshot, index and
 ranking) must produce identical per-query metrics and index ID. The report
 carries the three digests and a difference fails the run.
 
-Baseline and decision: `eval/baseline.json` records `RANKING_VERSION`
-(`bm25-v1`), the query-set digest, the index ID, the aggregate metrics and
-every per-query metric. `--check` (the default) compares against it and exits
-1 on any change (a metric, the ranking version, the query set or the corpus)
-with a delta table and a `DECISION REQUIRED` message. A reviewer accepts the
-new numbers with `npm run eval:accept -- --note "<why>"`, which rewrites the
-baseline with the note; `--baseline` prints the current metrics without
-comparing and `--json` emits the machine-readable report. `--holdout`
-evaluates the holdout set.
+Baseline and decision: `eval/baseline.json` (golden) and
+`eval/baseline-holdout.json` (holdout) record `RANKING_VERSION` (`bm25-v1`),
+the query-set digest, the index ID, the aggregate metrics and every per-query
+metric. `--check` (the default) compares the selected set against its own
+baseline and exits 1 on any change (a metric, the ranking version, the query
+set or the corpus) with a delta table and a `DECISION REQUIRED` message. A
+reviewer accepts the new numbers with
+`npm run eval:accept -- --note "<why>"`, which rewrites the baseline with the
+note; `--baseline` prints the current metrics without comparing, `--json`
+emits the machine-readable report and `--holdout` selects the holdout set.
+`--accept` refuses to record a metric below the previous baseline, at the
+aggregate and per-query level, and refuses any failing expected-empty query
+(including a newly added one); an unreadable previous baseline is refused
+too. A note is not enough to bless a regression: an intentional exception
+needs `--override`, and the note then lands in the baseline as the override
+reason together with the regressed metric names.
 
 Registered baseline (2026-12-19, Linux x64, 4 CPUs, Node 24.22.3, ranking
-`bm25-v1`, 25 documents, 683 chunks, index
-`sha256:a4e20bbb7a4d2248094b2f975fbd41647d40f87378ed644d83b6d8ec07211f0e`):
-recall@1 = recall@3 = recall@5 = 0.514706, recall@10 = 0.553922, MRR =
-0.975490 over 34 scored queries (3 expected-empty). Holdout: recall@1/3/5 =
-0.483333, recall@10 = 0.616667, MRR = 1.000000 over 10 queries.
+`bm25-v1`, 25 documents, 25 chunks, index
+`sha256:41ad56543fdcafea8b1f73867e3ec19e1e33b98942b842ca5ee84e69fd0a2367`):
+recall@1 = 0.455882, recall@3 = 0.990196, recall@5 = recall@10 = 1.000000,
+precision@10 = 0.197059, nDCG@10 = 0.964220, MRR = 0.950980 over 34 scored
+queries (3 expected-empty). The golden baseline carries a recorded
+`override`: recall@1 and MRR decreased against the previous paragraph-chunked
+baseline because that harness inflated them (many chunks of one document
+filled the list), while recall@3/5/10 rose to 0.990/1.000/1.000; it is a
+measurement correction, not a ranking change. Holdout baseline: recall@1 =
+0.483333, recall@3 = 0.950000, recall@5 = recall@10 = 1.000000, precision@10 =
+0.210000, nDCG@10 = 0.987721, MRR = 1.000000 over 10 queries.
 
-Limitations: the corpus is small and the judgments are document-level, so a
-single document's many chunks can fill the top-k and cap recall even when the
-first answer is rank 1 (the baseline shows exactly that: MRR 0.975 with
-recall@10 0.554). Recall judges a document as relevant as a whole; it does
-not prove that the best chunk, or a correct answer, was retrieved. The source
+Limitations: the corpus is small and the judgments are document-level.
+Recall judges a document as relevant as a whole; it does not prove that the
+correct answer text was retrieved, and with one chunk per document recall@1 is
+capped at 1/|expected| when a query has several relevant documents. The source
 digests are short provenance stubs, and `source:` metadata follows the
 benchmark's first-source attribution for multi-source documents. The set is
 maintained by hand: a corpus change that removes an expected ID fails the
@@ -438,8 +471,8 @@ Per package:
   import policy that rejects retrieval/core imports, zero runtime
   dependencies, and the built binary as a subprocess (`--help`,
   `--version`, unknown command/option, streams, quiet, no-color,
-  determinism, no host values in JSON). Commands are added by later M2
-  issues; M2-002 adds `init` subprocess tests: config and session created
+  determinism, no host values in JSON). Every command in `CLI_COMMANDS` is
+  registered; M2-002 adds `init` subprocess tests: config and session created
   with exact config bytes and a verified pin, existing config/session refused
   with unchanged bytes and mtime, `--force` merging that preserves comments,
   unmanaged keys, BOM and CRLF, invalid documents left byte-identical, the
@@ -696,7 +729,7 @@ the CLI tarball's exact file list (compiled `dist/` JavaScript and
 declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
 test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
 It checks the packed metadata (publishable, bin, exports, types, engines, files
-and the three workspace dependencies), then installs the four tarballs into
+and the four workspace dependencies), then installs the five tarballs into
 a temporary prefix with `npm install --prefix` and runs `--help`,
 `--version`, `init` (against a fixture snapshot), `list` and the MCP
 `initialize`+`ping` handshake through the installed `nuxt-skills` bin, never
@@ -816,7 +849,7 @@ Platform and execution evidence:
 
 | Item | Evidence |
 | --- | --- |
-| Local dry run (Linux, Node 24) | Executed: four tarballs packed, `SHA256SUMS` verified byte for byte; the output is recorded in the internal evaluation log |
+| Local dry run (Linux, Node 24) | Executed: five tarballs packed, `SHA256SUMS` verified byte for byte; the output is recorded in the internal evaluation log |
 | Release workflow | Reasoned, not executed: YAML parsed and statically tested; the first GitHub Actions run is pending |
 | Attestation and trusted publishing | Reasoned, not executed: they need the GitHub OIDC environment and the npm trusted publisher; they are not claimed until the first real release |
 | macOS and Windows | Not claimed: the advisory CI legs are still red (see §3), so release evidence is Linux-only |
@@ -916,6 +949,14 @@ Scenarios:
 3. Adapter install → host config merged → MCP handshake → uninstall restores.
 4. Corrupted snapshot → verify fails → query refuses → rollback works.
 5. Public-only checkout → tests and public docs work without internal docs.
+6. Clean install of only the published tarballs → `init` installs the
+   bundled canonical snapshot → `search "route middleware"` returns
+   `skills/nuxt-routing/SKILL.md`, offline under `unshare -rn`.
+   `test/content-distribution.test.mjs` proves the bundle identity and the
+   reproducible content tarball; `scripts/e2e-content-install.mjs` records the
+   full install-and-query evidence, and
+   `packages/cli/test/packaging.test.mjs` exercises the same path from an
+   installed prefix.
 
 Host tests are labeled by capability level (L0–L3, see HARNESSES.md) and
 record host name, version and transcript. `packages/adapters/test/hosts.test.mjs`
@@ -1099,7 +1140,10 @@ Implemented (M0–M4):
 
 ```bash
 npm ci                                # locked development toolchain
-npm run build                         # build all four workspace packages
+npm run build                         # build all five workspace packages
+npm run content:build                 # rebuild the @nuxt-skills/content snapshot bundle
+npm run content:check                 # fail when the checked-out bundle is stale
+node scripts/e2e-content-install.mjs   # pack + clean install + offline init/search evidence
 npm test                              # build, then every node:test suite
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config

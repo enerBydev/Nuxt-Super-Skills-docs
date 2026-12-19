@@ -23,9 +23,9 @@ documented in [OBSERVABILITY.md](OBSERVABILITY.md); its exports are the
 - Output is UTF-8. Human output goes to stdout; diagnostics and logs go to
   stderr.
 - `--json` emits one JSON document with a stable schema and no timestamps,
-  absolute paths or host-specific values. `init` and `adapter` are the
-  documented exceptions: their purpose is to report the resolved paths they
-  read or wrote (§4.1, §4.10).
+  absolute paths or host-specific values. The documented exceptions report
+  the resolved paths they read or wrote: `init` (§4.1), `adapter` (§4.10),
+  `snapshot activate` (§4.6), `update --activate` (§4.7) and `doctor` (§4.9).
 - Global options: `--home <dir>`, `--config <path>`, `--snapshot <id>`,
   `--json`, `--quiet`, `--no-color`, `--help`, `--version`.
 - Configuration precedence: command line, environment
@@ -103,8 +103,8 @@ code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 (§4.10), so every command in this section is implemented.
 
 The release artifact of the CLI is `@nuxt-skills/cli` (MIT, with
-`publishConfig.access` set to `public`). Until the M4 release it is installed
-from tarballs built in the repository. It ships the compiled `dist/`
+`publishConfig.access` set to `public`). Until `v0.1.0` is published it is
+installed from tarballs built in the repository. It ships the compiled `dist/`
 JavaScript and declarations (no source maps), `README.md`, `LICENSE` and
 `package.json`. The `contracts/v1/` documents are
 consumed by the test suite, not by the runtime, so they are not shipped.
@@ -181,9 +181,9 @@ preserved exactly. Field order is fixed:
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
 never contains a timestamp, an absolute path or a host value, except for the
-resolved paths `init --json` (§4.1) and `doctor --json` (§4.9) report by
-contract. `command` is
-the routed command sanitized for terminal display (C0/C1 controls, line
+resolved paths reported by contract: `init` (§4.1), `adapter` (§4.10),
+`snapshot activate` (§4.6), `update --activate` (§4.7) and `doctor` (§4.9).
+`command` is the routed command sanitized for terminal display (C0/C1 controls, line
 separators and bidi overrides replaced by `?`, length bounded) or
 `nuxt-skills` when none was reached; the human error line uses the same
 sanitized token.
@@ -216,20 +216,29 @@ specifier assembled before the call.
 ### 4.1 `init` (M2-002, implemented)
 
 ```text
-nuxt-skills init [--snapshot <id>] [--force] [--json]
+nuxt-skills init [--snapshot <id>] [--bundle <path>] [--force] [--json]
 ```
 
 Creates `nuxt-skills.toml` in the project root (or at `--config <path>`,
 which must already exist) and activates `.nuxt-skills/session.json` pinned to
-`--snapshot`, else the configured snapshot. It never builds or downloads a
-snapshot: the pin must already be installed in the snapshot store. The
-command is fully offline.
+`--snapshot`, else the configured snapshot. When neither is set, it installs
+the bundled content first: the verified snapshot shipped by the installed
+`@nuxt-skills/content` package (a CLI dependency) or the directory named by
+`--bundle`. `NUXT_SKILLS_CONTENT_DIR` overrides the bundled directory; an
+empty value disables it. It never downloads: every bundle is local and
+verified offline.
 
 Selection and verification:
 
 - Snapshot: `--snapshot` > `NUXT_SKILLS_SNAPSHOT` > project config > user
-  config. With none, exit 2 (`USAGE_SNAPSHOT_REQUIRED`). A value that is not
+  config > the bundled content (or `--bundle`). With none available, exit 2
+  (`USAGE_SNAPSHOT_REQUIRED`). A value that is not
   `sha256:<64 lowercase hex>` is exit 2 (`CONFIG_INVALID_VALUE`).
+- An explicit `--bundle` is installed even when a pin exists; a verified
+  bundle ID that disagrees with `--snapshot` or the configured pin is exit 2
+  (`USAGE_SNAPSHOT_CONFLICT`) before anything is written. A bundle path that
+  does not exist is exit 3 (`NOT_FOUND_BUNDLE`); a non-directory is exit 2
+  (`USAGE_BUNDLE_INVALID`).
 - The snapshot is fully verified (`verifySnapshot`, through
   `createSession`) before the first write. A missing store or snapshot is
   exit 5 (`SESSION_SNAPSHOT_UNAVAILABLE`); a corrupt snapshot is exit 4
@@ -272,8 +281,10 @@ Output:
   `sessionAction` (`created` | `replaced` | `unchanged`), in that
   order. Paths are absolute and POSIX-normalized.
 - Exit codes: 0 success; 2 invalid arguments or configuration, existing state
-  without `--force`, no snapshot; 4 corrupt snapshot or session integrity
-  failure; 5 snapshot or store not installed; 1 unexpected write failure.
+  without `--force`, no snapshot, a conflicting pin or a non-directory
+  `--bundle`; 3 a `--bundle` path that does not exist; 4 corrupt snapshot,
+  bundle or session integrity failure; 5 snapshot or store not installed;
+  1 unexpected write failure.
 
 ### 4.2 `list` (M2-003, implemented)
 
@@ -530,14 +541,15 @@ subcommand. `show`, `verify` of one ID and `activate` also set the envelope
 ### 4.7 `update` (M2-005, implemented)
 
 ```text
-nuxt-skills update --bundle <path> [--activate] [--json]
+nuxt-skills update [--bundle <path>] [--activate] [--json]
 ```
 
-Installs one snapshot from a local bundle directory. `--bundle` is required
-in this build: installing from the npm package is not available yet, so
-`update` without it is exit 2 (`USAGE_BUNDLE_REQUIRED`). `--activate` pins
-the installed snapshot in the project session; without it the current session
-keeps its pin.
+Installs one snapshot from a local bundle directory. Without `--bundle` it
+installs the bundle shipped by the installed `@nuxt-skills/content` package
+(or `NUXT_SKILLS_CONTENT_DIR` when set), so the command works offline from a
+plain `npm install`; `USAGE_BUNDLE_REQUIRED` (exit 2) remains only when
+neither is available. `--activate` pins the installed snapshot in the
+project session; without it the current session keeps its pin.
 
 Bundle format: a bundle is exactly one snapshot directory tree, the same
 layout the store publishes:
@@ -612,10 +624,10 @@ Output:
 - The output contains no timestamp, host name or bundle path: two runs in the
   same state are byte-identical.
 
-Exit codes: 0 success; 2 invalid arguments (missing or empty `--bundle`, a
-`--bundle` that is not a directory, a conflicting `--snapshot`, positional
-arguments, misplaced command options); 3 the bundle path does not exist
-(`NOT_FOUND_BUNDLE`); 4 the bundle is not a valid snapshot bundle (missing,
+Exit codes: 0 success; 2 invalid arguments (no `--bundle` and no bundled
+content, a `--bundle` that is not a directory, a conflicting `--snapshot`,
+positional arguments, misplaced command options); 3 the bundle path does not
+exist (`NOT_FOUND_BUNDLE`); 4 the bundle is not a valid snapshot bundle (missing,
 malformed, non-canonical or mismatched manifest, altered, missing, extra,
 oversized, symlinked or special unit, invalid `meta.json`, unsafe path,
 provenance mismatch) or the store holds an invalid snapshot under the same
@@ -3066,11 +3078,11 @@ sections 8–15 summarize it.
   details. They are not importable and their names do not appear in the
   contract.
 
-### 16.2 Frozen inventory (API version 1.2.0)
+### 16.2 Frozen inventory (API version 1.3.0)
 
-The contract has **400 exported names**: **228** have a runtime value
-(212 value-only plus 16 classes, which are also types) and **172** are
-type-only. The 19 documented groups are:
+The contract has **410 exported names**: **232** have a runtime value
+(216 value-only plus 16 classes, which are also types) and **178** are
+type-only. The 20 documented groups are:
 
 | Group | Exports | Domain |
 | --- | --- | --- |
@@ -3091,7 +3103,8 @@ type-only. The 19 documented groups are:
 | `ranking` | 17 | Versioned BM25 ranking |
 | `pack` | 20 | Token-budget packing with provenance |
 | `provenance` | 24 | Source records, citations and cited content |
-| `snapshot-context` | 21 | Session-pinned snapshot context shared by the CLI and MCP |
+| `snapshot-context` | 23 | Session-pinned snapshot context shared by the CLI and MCP |
+| `retrieval` | 8 | Shared chunking, document metadata and BM25 search for CLI, MCP, eval and benchmark |
 | `observability` | 47 | Structured local logs, metrics, spans, catalogs, redaction and sinks |
 
 ### 16.3 Stability promise
