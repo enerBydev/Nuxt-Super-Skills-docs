@@ -6,8 +6,8 @@ portable, versioned Nuxt fullstack knowledge pack for AI agents, exposed
 through a CLI and a read-only MCP server.
 
 **Status: M4 release readiness.** M0 documentation and governance are
-complete; the offline knowledge core (M1), the `nuxt-skills` CLI with its ten
-commands and frozen output contract (M2), the read-only MCP server and the host
+complete; the offline knowledge core (M1), the `nuxt-skills` CLI with every
+command implemented and a frozen output contract (M2–M3), the read-only MCP server and the host
 adapters with an evidence-backed host matrix (M3), and the release, staging,
 observability, benchmark and security work (M4) are implemented. The current
 package version is `0.0.0` and nothing is published to npm yet: `v0.1.0` is

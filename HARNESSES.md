@@ -43,7 +43,8 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
   host's skills directory (it never links). The CLI does not pass a skill
   source yet, so `adapter install` currently merges the instruction block and
   the MCP entry and reports the skills surface as skipped. A host without a
-  skills directory gets the instruction block only.
+  skills directory gets the instruction block and the MCP entry, with no
+  skill files.
 - Router-always/domain-selection is not implemented, and no numeric size
   budget is enforced: the instruction block is small by construction.
 

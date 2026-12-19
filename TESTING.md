@@ -564,13 +564,13 @@ through the public core API and run the binary as a subprocess:
   byte-identical.
 
 Packaging smoke test (M2-008, implemented): `packages/cli/test/packaging.test.mjs`
-runs a real `npm pack` of `@nuxt-skills/cli`, `@nuxt-skills/core` and
-`@nuxt-skills/mcp`, asserts
+runs a real `npm pack` of `@nuxt-skills/cli`, `@nuxt-skills/core`,
+`@nuxt-skills/mcp` and `@nuxt-skills/adapters`, asserts
 the CLI tarball's exact file list (compiled `dist/` JavaScript and
 declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
 test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
 It checks the packed metadata (publishable, bin, exports, types, engines, files
-and the three workspace dependencies), then installs the three tarballs into
+and the three workspace dependencies), then installs the four tarballs into
 a temporary prefix with `npm install --prefix` and runs `--help`,
 `--version`, `init` (against a fixture snapshot), `list` and the MCP
 `initialize`+`ping` handshake through the installed `nuxt-skills` bin, never
@@ -702,7 +702,8 @@ Platform and execution evidence:
   type, byte size, hash and provenance cross-checks. The schema's
   `x-revision-coverage` extension records the per-revision claim and a final
   regression asserts the executed coverage equals it. `packages/mcp/contracts/v1/protocol.schema.json`
-  is a real JSON Schema (draft 2020-12) document; `test-support/contract-schema.mjs`
+  is a real JSON Schema (draft 2020-12) document;
+  `packages/mcp/test-support/contract-schema.mjs`
   implements exactly its keywords, and an unknown-keyword walk fails on a typo.
   `contracts/v1/errors.json` freezes one executed case per error with its
   exact JSON-RPC code and message (or tool error code) and `data` key set, and
@@ -781,9 +782,9 @@ Method:
 
 Golden fixtures and the update protocol:
 
-- `fixtures/golden/search-routing.json`, `pack-routing.json` and
-  `determinism-routing.json` are reviewed artifacts, never generated
-  silently.
+- `packages/core/test/fixtures/golden/search-routing.json`,
+  `pack-routing.json` and `determinism-routing.json` are reviewed
+  artifacts, never generated silently.
 - `UPDATE_GOLDEN=1` writes `<label>.diff` and `<label>.proposed.json`
   under `reports/golden-review/` (ignored) and fails the test. No tracked file
   changes.
