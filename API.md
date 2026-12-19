@@ -1532,10 +1532,11 @@ and the MCP server are implemented in sections 12, 13, 4 and 5.
 
 ## 9. Source registry and lockfile (`@nuxt-skills/core`, implemented)
 
-Status: **implemented in M1** for declarations, lockfile correspondence,
-SHA-256 hashing and verification of locked content. Fetching upstream content
-and the maintainer ingestion workflow are not implemented (planned for M5);
-the registry is read-only data.
+Status: **implemented** for declarations, lockfile correspondence, SHA-256
+hashing and verification of locked content (M1) and for the maintainer
+ingestion workflow (M5-001, `scripts/ingest-sources.mjs`, §9.8). Upstream content is fetched
+only by that maintainer tool with an explicit network opt-in; the runtime
+registry is read-only data.
 
 ### 9.1 API
 
@@ -1706,10 +1707,54 @@ never include an absolute host path.
 - The package keeps zero production dependencies and uses only the Node
   standard library.
 
-Not part of this section: network fetching and the maintainer ingestion
-workflow (planned for M5). Indexing, ranking, the CLI and the MCP server are
-implemented in sections 12, 13, 4 and 5; snapshot storage is implemented in
-section 10.
+### 9.8 Maintainer ingestion workflow (M5-001, implemented)
+
+`scripts/ingest-sources.mjs` refreshes or extends the declared sources and produces a reviewable
+diff over the locked state. It is a maintainer tool, not part of the CLI or
+the MCP server, and it never touches the network unless network mode is
+explicitly enabled.
+
+| Command | Effect |
+| --- | --- |
+| `npm run ingest:check` | Compute the proposal and report drift. Writes nothing. Exit 0 without drift, 1 with drift. |
+| `npm run ingest:update` | Write the review directory (`reports/ingest/` by default). |
+| `npm run ingest:apply` | Install the reviewed directory after re-verifying it. |
+
+Options: `--source <id>` scopes `--check`/`--update` to one declared source; `--bundle <dir>` reads
+`<dir>/<id>/` instead of `sources/content/<id>/`; `--review <dir>` selects the review
+directory; `--network` fetches each declared `url` over HTTPS and additionally requires
+`NUXT_SKILLS_NETWORK=1`.
+
+Safety rules:
+
+- The current locked content is verified before any proposal is built.
+- Content is filtered by the declaration's `paths`, normalized with
+  `normalizeText`, hashed with `hashContent` and aggregated with
+  `aggregateContentSha256`; the proposed registry/lockfile pair is re-parsed by the
+  strict core validators.
+- The licence is evaluated with the dependency allowlist
+  (`scripts/check-licenses.mjs`). An unknown or disallowed licence blocks with the
+  source ID and the licence in the message; nothing is written.
+- `--update` writes only under the review directory: proposed registry and
+  lockfile, normalized content, `ingest.diff`, `ingest-summary.md` (version, commit,
+  licence, size and hash per changed source) and `ingest.json`.
+- `--apply` requires that directory, re-verifies every locked file and refuses
+  when the recorded diff no longer equals the diff between the repository and
+  the proposed documents. It keeps a rollback copy and restores it on failure.
+- Credentials for network mode come from
+  `NUXT_SKILLS_HTTP_AUTHORIZATION`; they are never printed or written to a file.
+
+Limitations: network mode fetches one document per source
+(`<first directory path>/index.html`), follows no redirect and does not fetch repository
+archives - use `--bundle` with a checkout at the pinned commit. It does not crawl,
+convert HTML or discover licences from upstream files; the observed licence is
+recorded in `bundle.json` by the maintainer. Adding a source that is absent from the
+lockfile is supported; removing a source is a reviewed registry edit.
+
+Not part of this section: indexing, ranking, the CLI, the MCP server and
+snapshot storage (sections 12, 13, 4, 5 and 10). The runtime never fetches
+upstream content: only the maintainer tool of §9.8 can, with an explicit
+network opt-in.
 
 ## 10. Snapshot store (`@nuxt-skills/core`, implemented)
 
