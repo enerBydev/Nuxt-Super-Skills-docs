@@ -202,10 +202,12 @@ Methodology:
   three of them (`--register` runs three attempts by default, refuses to write
   without three valid runs unless `--allow-provisional` is passed, and marks a
   baseline with fewer than three as `provisional`). The baseline stores the
-  median p50/p95/p99, the per-run p50s, the worst lane ratio, the spread
-  between its own runs and the environment fingerprint (Node major, platform,
-  architecture, CPU count and model). A non-provisional baseline must carry
-  the per-run p50s; that schema rule is enforced by the policy test.
+  median p50/p95/p99, the per-run p50/p95/p99, the worst lane ratio, the
+  spread between its own runs and the environment fingerprint (Node major,
+  platform, architecture, CPU count and model). A non-provisional baseline
+  must carry the per-run p50s, and an empty `benchmarks` object is rejected;
+  both schema rules are enforced by the policy test. A provisional baseline is
+  always inconclusive: it can inform, never gate.
 - The gate compares p50 ratios, never absolute milliseconds. A ratio at or
   above 1.20 fails (`--fail-on-regression`): the 20% budget is consumed at the
   boundary, so 1.19 passes and 1.20 fails. A run outside its noise ceiling, a
@@ -213,20 +215,22 @@ Methodology:
   baseline row missing from the run or a baseline row that itself varies more
   than the ceiling makes the gate inconclusive, never a false pass or a false
   failure. A missing baseline file is a policy error (exit 2), not a crash.
+  `--simulate-regression` bypasses run validity and row reliability on
+  purpose: it proves the threshold arithmetic, not the measurement.
 
 Registered baseline (2026-12-18, Linux x64, 4 CPUs, Node 24, AMD Ryzen 3
-3200G, host load average 0.41-1.22 on 4 CPUs): 5 valid runs out of 5. p50/p95
-in milliseconds: `corpus-load` 0.710/1.001, `snapshot-build` 23.788/31.262,
-`snapshot-verify` 2.760/3.153, `index-build` 11.284/14.166, `query-rank`
-0.603/0.954, `pack` 10.882/13.136, `mcp-roundtrip` 12.605/17.228. One of the
-five runs was hit by a host spike, so the between-run spread still exceeds
-the 10% ceiling for six of the seven benchmarks (`snapshot-build` is 6.4%);
-the gate reports those rows but does not gate them. The same code measured
-38.8 ms and 25.6 ms for `snapshot-build` in two consecutive valid runs, so
-disk-bound rows can drift beyond the baseline's own spread even when the host
-looks quiet. On GitHub runners the environment fingerprint differs, so the
-job is a recorded, inconclusive run until a runner baseline is registered.
-That is the documented bootstrap, not a pass.
+3200G; load average at registration 0.51-0.94 over 1 minute, 0.89-0.96 over
+5 and 4.08-4.18 over 15): 5 valid runs out of 5. p50/p95 in milliseconds:
+`corpus-load` 0.624/0.792, `snapshot-build` 23.682/32.502, `snapshot-verify`
+2.650/3.172, `index-build` 10.258/11.901, `query-rank` 0.517/0.571, `pack`
+11.607/12.739, `mcp-roundtrip` 11.563/13.359. Even on a quiet host the
+between-run spread of the p50 exceeds the 10% ceiling for six of the seven
+benchmarks (17-52%; `snapshot-build` is 5.6%), so only that row is gated. The
+same code measured 38.8 ms and 25.6 ms for `snapshot-build` in two
+consecutive valid runs earlier, so disk-bound rows can still drift beyond the
+baseline's own spread. On GitHub runners the environment fingerprint differs,
+so the job is a recorded, inconclusive run until a runner baseline is
+registered. That is the documented bootstrap, not a pass.
 
 Limitations: the baseline is scoped to one environment class; CPU frequency
 scaling, other tenants and disk caches are outside the measurement, and they
