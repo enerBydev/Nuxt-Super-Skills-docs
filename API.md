@@ -1001,7 +1001,11 @@ limit, maxTokens, totalHits, hits, pack }`.
 - One document is one chunk (ordinal 0) until heading-aware chunking exists,
   so packing operates on whole documents. The inverted index is built once
   per server over the pinned snapshot and reused by every call: the snapshot
-  is immutable for the server's lifetime.
+  is immutable for the server's lifetime. Its unit hashes are checked on that
+  first read only, so a unit changed on disk afterwards is not re-detected
+  until the server restarts (the same assumption as the session pin,
+  ADR-0003); the cached chunk map is readonly at the type level and no tool
+  mutates it.
 
 #### `get_doc`
 
