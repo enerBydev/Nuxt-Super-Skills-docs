@@ -438,8 +438,8 @@ Per package:
   import policy that rejects retrieval/core imports, zero runtime
   dependencies, and the built binary as a subprocess (`--help`,
   `--version`, unknown command/option, streams, quiet, no-color,
-  determinism, no host values in JSON). Commands are added by later M2
-  issues; M2-002 adds `init` subprocess tests: config and session created
+  determinism, no host values in JSON). Every command in `CLI_COMMANDS` is
+  registered; M2-002 adds `init` subprocess tests: config and session created
   with exact config bytes and a verified pin, existing config/session refused
   with unchanged bytes and mtime, `--force` merging that preserves comments,
   unmanaged keys, BOM and CRLF, invalid documents left byte-identical, the

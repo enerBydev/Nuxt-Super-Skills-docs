@@ -23,9 +23,9 @@ documented in [OBSERVABILITY.md](OBSERVABILITY.md); its exports are the
 - Output is UTF-8. Human output goes to stdout; diagnostics and logs go to
   stderr.
 - `--json` emits one JSON document with a stable schema and no timestamps,
-  absolute paths or host-specific values. `init` and `adapter` are the
-  documented exceptions: their purpose is to report the resolved paths they
-  read or wrote (§4.1, §4.10).
+  absolute paths or host-specific values. The documented exceptions report
+  the resolved paths they read or wrote: `init` (§4.1), `adapter` (§4.10),
+  `snapshot activate` (§4.6), `update --activate` (§4.7) and `doctor` (§4.9).
 - Global options: `--home <dir>`, `--config <path>`, `--snapshot <id>`,
   `--json`, `--quiet`, `--no-color`, `--help`, `--version`.
 - Configuration precedence: command line, environment
@@ -103,8 +103,8 @@ code mapping. M2-002 adds `init` (§4.1), M2-003 the snapshot read commands
 (§4.10), so every command in this section is implemented.
 
 The release artifact of the CLI is `@nuxt-skills/cli` (MIT, with
-`publishConfig.access` set to `public`). Until the M4 release it is installed
-from tarballs built in the repository. It ships the compiled `dist/`
+`publishConfig.access` set to `public`). Until `v0.1.0` is published it is
+installed from tarballs built in the repository. It ships the compiled `dist/`
 JavaScript and declarations (no source maps), `README.md`, `LICENSE` and
 `package.json`. The `contracts/v1/` documents are
 consumed by the test suite, not by the runtime, so they are not shipped.
@@ -181,9 +181,9 @@ preserved exactly. Field order is fixed:
 `schemaVersion, command, ok, snapshotId?, data` and
 `schemaVersion, command, ok, error{code, message, exitCode}`. The envelope
 never contains a timestamp, an absolute path or a host value, except for the
-resolved paths `init --json` (§4.1) and `doctor --json` (§4.9) report by
-contract. `command` is
-the routed command sanitized for terminal display (C0/C1 controls, line
+resolved paths reported by contract: `init` (§4.1), `adapter` (§4.10),
+`snapshot activate` (§4.6), `update --activate` (§4.7) and `doctor` (§4.9).
+`command` is the routed command sanitized for terminal display (C0/C1 controls, line
 separators and bidi overrides replaced by `?`, length bounded) or
 `nuxt-skills` when none was reached; the human error line uses the same
 sanitized token.
