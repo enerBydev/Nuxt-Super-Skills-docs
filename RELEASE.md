@@ -285,6 +285,7 @@ Exact pending remote steps, in order, after the promotion decision:
 | Changelog updated | Developer | `CHANGELOG.md` diff |
 | Version bumped in every package | Developer | `package.json` diff |
 | Snapshot built and verified | Developer | Snapshot ID and `verify` output |
+| Source registry refreshed and reviewed (`npm run ingest:check`, then a reviewed `ingest:update`/`ingest:apply`) | Developer | Registry/lockfile diff with version, commit, licence, size and hash |
 | Release notes include snapshot ID, limitations and rollback command | Developer | PR description |
 | Artifacts checksummed and provenance attached | CI | Release page |
 | Staging deleted | Orchestrator | Branch list |
@@ -306,6 +307,24 @@ Exact pending remote steps, in order, after the promotion decision:
 ## 6. Snapshots in releases
 
 A release always names exactly one primary snapshot. Installing the release pins it. Updating content without a package release is allowed only through a verified snapshot bundle, and the session then records both package and snapshot versions.
+
+Upstream sources are refreshed before building that snapshot with the
+maintainer tool of API.md §9.8:
+
+```bash
+npm run build
+npm run ingest:check                  # drift report, writes nothing (exit 1 on drift)
+npm run ingest:update                 # writes reports/ingest/ for review
+npm run ingest:apply                  # installs the reviewed directory
+```
+
+Review `reports/ingest/ingest.diff` and `ingest-summary.md` before applying:
+the table shows version, commit, licence, size and SHA-256 per changed source,
+and `ingest:apply` refuses a directory whose diff no longer matches the proposed
+files. Network access needs `--network` plus `NUXT_SKILLS_NETWORK=1`; the normal suite
+never enables it. Credentials come from the environment
+(`NUXT_SKILLS_HTTP_AUTHORIZATION`) and are never written to the repository or to
+the review directory.
 
 ## 7. Rollback
 

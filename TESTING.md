@@ -625,6 +625,33 @@ environment, no stored token, attestation and artifact steps), the changelog
 contract and the `.npmrc` credential policy. The workflow YAML is also parsed
 with PyYAML as a syntax check.
 
+Source ingestion (M5-001, implemented): `test/ingestion-policy.test.mjs`
+exercises `scripts/ingest-sources.mjs` on fixture repositories:
+
+- a fixture bundle (CRLF input, metadata for version, commit, licence and
+  retrieval date) produces the exact golden file hash and aggregate, checked
+  independently with `node:crypto` and the documented aggregate formula,
+  and the reviewed directory applies to the repository and is idempotent;
+- an unknown or disallowed licence (`LicenseRef-Proprietary`, `GPL-3.0-only`, `WTFPL`)
+  exits 4 with the source ID and the licence in an actionable message and
+  writes nothing;
+- credential canaries in the environment are absent from every written file
+  and from the output;
+- the review diff shows version, commit, licence, size and hash, both in the
+  unified diff and in the summary table;
+- `--apply` refuses a diff edited after review and tampered review content,
+  leaves the repository byte-identical and restores nothing silently;
+- content outside the declared paths and symlinks are rejected;
+- `--source` scopes an update, an unknown source is exit 3, a source declared
+  in the registry but missing from the lockfile is extended, and binary
+  content keeps its exact bytes and byte hash;
+- the offline path never calls `fetch` (a throwing canary replaces `globalThis.fetch`)
+  and neither the network environment opt-in alone nor `--network` without it
+  enables fetching;
+- the network test is explicitly skipped unless
+  `NUXT_SKILLS_NETWORK_TESTS=1`; when enabled it fetches a real page and
+  verifies the produced lock entry.
+
 Temporary staging (M4-003, implemented): `test/staging-policy.test.mjs`
 statically checks `.github/workflows/staging.yml`: manual-only trigger,
 lifecycle inputs, SHA-pinned actions with version comments, least privilege
@@ -949,6 +976,11 @@ node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
 node scripts/verify-engines.mjs      # Node >=22 engine policy
 node scripts/release-check.mjs       # offline release dry run (clean tree + build required)
 node --test test/release-check.test.mjs test/release-policy.test.mjs  # release suites
+npm run ingest:check                # source drift report, writes nothing (exit 1 on drift)
+npm run ingest:update               # review directory: proposed registry/lock, diff and table
+npm run ingest:apply -- --review reports/ingest   # install only the reviewed directory
+node --test test/ingestion-policy.test.mjs        # ingestion suite (network test skipped by default)
+NUXT_SKILLS_NETWORK_TESTS=1 node --test test/ingestion-policy.test.mjs  # explicit network test
 npm run bench -- --baseline benchmark/baseline.json --fail-on-regression  # offline ratio gate
 node --test --experimental-test-coverage   # same suite with the coverage table (CI artifact)
 ```

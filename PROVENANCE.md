@@ -124,6 +124,15 @@ Rules:
   snapshot and a new ID.
 - Rollback means activating a previously verified snapshot.
 
+The maintainer tool is `scripts/ingest-sources.mjs` (API.md §9.8):
+`npm run ingest:check` reports drift without writing,
+`npm run ingest:update` writes a review directory with the proposed registry and
+lockfile, normalized content, a unified diff and a version/commit/licence/
+size/hash table, and `npm run ingest:apply` installs it only after re-verifying
+the reviewed diff. Network mode requires both `--network` and
+`NUXT_SKILLS_NETWORK=1`, is never used by the normal test suite, and credentials
+come from `NUXT_SKILLS_HTTP_AUTHORIZATION` without ever being written to a file.
+
 ## 6. Licence policy
 
 | Licence | Status | Notes |
