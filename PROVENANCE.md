@@ -133,6 +133,15 @@ the reviewed diff. Network mode requires both `--network` and
 `NUXT_SKILLS_NETWORK=1`, is never used by the normal test suite, and credentials
 come from `NUXT_SKILLS_HTTP_AUTHORIZATION` without ever being written to a file.
 
+The publication step is `scripts/publish-snapshot.mjs` (API.md §10.11). It
+re-verifies the snapshot and its registry/lockfile pair, requires every
+manifest source pin to equal the projection of the registry plus the candidate
+lockfile, commits the snapshot into the content-addressed store and only then
+replaces `sources/registry.lock.json` with the snapshot's exact bytes. The
+unified lockfile diff and the per-source summary are printed for review. An
+identical republish keeps the same snapshot ID and no previous snapshot is
+ever deleted, so rollback stays possible.
+
 ## 6. Licence policy
 
 | Licence | Status | Notes |

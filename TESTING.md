@@ -652,6 +652,26 @@ exercises `scripts/ingest-sources.mjs` on fixture repositories:
   `NUXT_SKILLS_NETWORK_TESTS=1`; when enabled it fetches a real page and
   verifies the produced lock entry.
 
+Snapshot publication (M5-002, implemented): `test/publish-policy.test.mjs`
+exercises `scripts/publish-snapshot.mjs` against temporary repositories and
+stores:
+
+- a verified snapshot publishes into a new distribution store and verifies
+  afterwards; republishing the same content keeps the same ID and one store
+  entry; a newer snapshot leaves the previous one installed;
+- a wrong unit hash exits 4 naming the unit path, with no store and no
+  lockfile write (also asserted through the real script process);
+- manifest identity mismatches and a missing snapshot are refused (4 and 5);
+- a manifest pin mismatch and a tampered repository base are refused before
+  anything is written;
+- `--check` exits 0 without drift and 1 with the unified diff and summary;
+  the default dry run writes nothing; `--publish` replaces the lockfile with
+  the snapshot bytes and the pins equal the manifest;
+- `snapshot activate` rolls the session back to the previous published ID and
+  both snapshots still verify;
+- JSON output carries no host path and a fetch canary proves the path is
+  offline.
+
 Temporary staging (M4-003, implemented): `test/staging-policy.test.mjs`
 statically checks `.github/workflows/staging.yml`: manual-only trigger,
 lifecycle inputs, SHA-pinned actions with version comments, least privilege
