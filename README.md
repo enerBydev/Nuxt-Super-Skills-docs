@@ -49,6 +49,7 @@ specified, what is planned, and what has been verified.
 | [ADR-0010](adr/0010-provenance-and-untrusted-content.md) | Versioned provenance and untrusted source content |
 | [ADR-0011](adr/0011-adapter-capability-matrix.md) | Adapters only claim what the host matrix verifies |
 | [ADR-0012](adr/0012-offline-first-profiles.md) | Offline-first profiles with an optional future cloud mirror |
+| [ADR-0013](adr/0013-cloud-profile-decision.md) | No cloud mirror in the MVP line (spike decision and reopening conditions) |
 
 ## Scope of the MVP
 

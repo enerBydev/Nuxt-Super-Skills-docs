@@ -29,3 +29,4 @@ fails if a file is missing here or an entry does not exist.
 | `adr/0010-provenance-and-untrusted-content.md` | ADR: provenance and untrusted content | Audit: unique ADR ID, filename match, linked from README |
 | `adr/0011-adapter-capability-matrix.md` | ADR: adapter capability claims | Audit: unique ADR ID, filename match, linked from README |
 | `adr/0012-offline-first-profiles.md` | ADR: offline-first profiles | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0013-cloud-profile-decision.md` | ADR: no cloud mirror in the MVP line, with the measured local approximation, privacy, authentication, cost and reopening conditions | Audit: unique ADR ID, filename match, linked from README |
