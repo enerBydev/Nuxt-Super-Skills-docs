@@ -60,7 +60,7 @@ token spend and answer quality are reasoned, never measured.
   reproduce and no interleaving to record.
 - **Cost.** One process, one snapshot and one model context. The measured
   fixture snapshot store is 14,906 bytes, and a cold agent that pins a
-  snapshot and answers one call costs p50 302 ms on this host.
+  snapshot and answers one call costs p50 352 ms on this host.
 - **Maintainability.** No dependency, no new code path, one place to debug.
   The host remains responsible for whatever orchestration it performs around
   the server.
@@ -78,12 +78,14 @@ token spend and answer quality are reasoned, never measured.
 - **Determinism.** Each request is reproducible by id, but the schedule is
   not. In the experiment, three repetitions of the same 48-request workload
   across four agents produced **three distinct completion orders** while all
-  144 observed responses kept a stable payload digest per id. Reproducing a
+  144 responses (48 logical ids, three repeats) kept a stable payload digest
+  per id. Reproducing a
   run needs a recorded transcript (ids and payloads), not only the inputs.
 - **Cost.** The operator pays N processes and N model contexts. Measured on
-  this host: a live agent process is ≈65.5 MiB RSS (68,694,016 B) against
-  ≈44.0 MiB for bare Node, so four agents are ≈262 MiB; the dispatch itself is
-  cheap (9.3-20.1 µs per message in the recorded run). The dominant real cost,
+  this host: a live agent process is ≈65.3 MiB RSS (68,487,168 B) against
+  ≈44.0 MiB for bare Node, so four agents are ≈261 MiB; writing a request
+  line costs 9.6-95.8 µs per message in the recorded run (48 writes in
+  0.5-4.6 ms), noisy under host load. The dominant real cost,
   model tokens per agent, is not measurable here.
 - **Maintainability.** The product does not change: no dependency, no
   scheduler, no policy engine. Debugging is split between host and product,
@@ -121,9 +123,10 @@ token spend and answer quality are reasoned, never measured.
 The experiment is a bounded structural measurement, not an LLM evaluation:
 `docs/internal/evidence/ISS-M5-007/multi-agent-spike.mjs`, raw output in
 `multi-agent-spike-results.json` in the same directory. Run on Linux x86_64,
-4 CPUs (AMD Ryzen 3 3200G), Node v24.22.3, load average 5.06-7.32
-(1.27 per CPU) during the run; absolute milliseconds are inflated by that
-load and only deltas and counts are used.
+4 CPUs (AMD Ryzen 3 3200G), Node v24.22.3; load average was 3.31-5.27
+(0.83-1.19 per CPU) between the start and the end of the run, recorded in the
+results JSON; absolute milliseconds are inflated by that load and only deltas
+and counts are used.
 
 Workload: fixture snapshot A (`sha256:5fe2…9578`) and snapshot B (the same
 corpus plus one reference that only B contains), four live MCP server
@@ -132,22 +135,24 @@ repeat across the four workers, three repeats.
 
 | Measurement | Value |
 | --- | --- |
-| Bare Node spawn-to-exit | p50 89.2 ms, p95 98.7 ms |
-| Cold agent: spawn + pin + first tool response | p50 302.0 ms, p95 348.8 ms |
-| Live agent RSS | mean 65.5 MiB (68,694,016 B); bare Node 44.0 MiB |
-| Four live agents | ≈262 MiB total |
+| Bare Node spawn-to-exit | p50 88.6 ms, p95 100.7 ms |
+| Cold agent: spawn + pin + first tool response | p50 352.0 ms, p95 376.4 ms |
+| Live agent RSS | mean 65.3 MiB (68,487,168 B); bare Node 44.0 MiB |
+| Four live agents | ≈261 MiB total |
 | Interleaved requests answered from their own pin | 12/12 |
 | Isolation probe (marker only in B) | A: 0 hits; B: 1 hit |
 | Correlation across four agents | 48/48 matched per repeat, 0 duplicates, 0 missing |
-| Dispatch cost | 9.3-20.1 µs per message |
+| Request-write cost | 9.6-95.8 µs per message (48 writes: 0.5-4.6 ms) |
 | Request / response size | 156 B mean / 3,058 B mean |
 | Distinct completion orders in three repeats | 3 |
-| IDs whose payload changed across repeats | 0 of 144 |
+| IDs whose payload changed across repeats | 0 of 48 (three observations per ID) |
 | Six concurrent requests to one server instance | 4 admitted, 2 `BUSY` |
 
 What is measured: spawn and cold-start time, RSS, isolation by content,
-correlation correctness and cost, schedule variance and the concurrency
-bound. What is reasoned: token cost, security consequences and maintenance.
+correlation correctness and write cost, schedule variance and the concurrency
+bound. A self-check (also exposed as `--self-check`) proves the two
+determinism metrics can fail: a repeated order hashes equal, a mutated result
+is counted unstable and an identical result stays stable. What is reasoned: token cost, security consequences and maintenance.
 The four-request `BUSY` bound is the documented limit, not a bug, and it means
 a shared server instance is not a multi-agent scheduler.
 
