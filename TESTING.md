@@ -52,7 +52,7 @@ advisory macOS and Windows legs are currently red; see §3.
 | Determinism | Byte-identical output across environments and repetitions | Medium | Every change |
 | Security | Traversal, symlinks, malicious content, oversized input, secrets | Medium | Every change |
 | Host end-to-end | Adapter installs and MCP handshake in a real or faithfully simulated host | Slow | Release candidate |
-| Performance | p95 latency, index build time, memory | Slow | Release candidate |
+| Performance | p50/p95 latency, index build, noise floor | Slow | Every change (ratio gate; inconclusive when noisy) |
 
 ## 3. Documentation audit (M0, implemented)
 
@@ -162,6 +162,69 @@ documented reason. `fail-fast: false`
 keeps one red leg from hiding the others, and the concurrency group
 `ci-<workflow>-<ref>` with `cancel-in-progress: true` cancels a superseded run
 instead of letting it compete for runners.
+
+### Performance benchmark and ratio gate (M4-005, implemented)
+
+Command: `npm run bench` (or `node scripts/benchmark.mjs`); the CI job is
+`benchmark` in `.github/workflows/ci.yml`. The registered baseline is
+`benchmark/baseline.json` in the main repository, not in `docs/internal`,
+because the public `ci` workflow never checks out the private documentation.
+
+The benchmark is offline and deterministic: every input comes from
+`packages/core/test/fixtures/corpus` and the fixed pipeline queries. It
+measures the real hot paths of `@nuxt-skills/core` plus one in-process MCP
+round-trip:
+
+| Benchmark | Workload |
+| --- | --- |
+| `corpus-load` | `loadCorpus` + `loadSourceRegistry` + `resolveCorpusSources` |
+| `snapshot-build` | `buildSnapshot` into a fresh store per iteration |
+| `snapshot-verify` | `verifySnapshot` of one prebuilt snapshot |
+| `index-build` | `buildInvertedIndex` over the manifest units' chunks |
+| `query-rank` | `parseQuery` + `rankIndex` for the six pipeline queries |
+| `pack` | `packHits` for every ranking and budgets 128/64/32/1 |
+| `mcp-roundtrip` | `createMcpServer` + `handleLine(tools/call search_docs)` |
+
+Methodology:
+
+- Warmup, then two identical lanes interleaved (the order flips every pair)
+  so both lanes see the same load. Iterations are adaptive: a minimum count,
+  a time target and a maximum per benchmark.
+- p50, p95, p99, min, max and mean use linear-interpolation quantiles (R-7,
+  the numpy default) over the pooled samples of both lanes.
+- The noise floor is the worst lane-to-lane p50 spread. A run is valid only
+  when it is within the noise ceiling (10%, half of the 20% regression
+  budget). The load average, per-CPU load and a memory point sample are
+  recorded with every run; high load is reported as a warning because
+  absolute times are not comparable across runs, while the interleaved lane
+  ratio still estimates within-run noise.
+- A baseline is registered only from runs that are valid, and only after
+  three of them (`--register` defaults to three attempts and refuses to write
+  without `--allow-provisional`). The baseline stores the median p50/p95/p99,
+  the worst lane ratio, the spread between its own runs and the environment
+  fingerprint (Node major, platform, architecture, CPU count and model).
+- The gate compares p50 ratios, never absolute milliseconds. A ratio above
+  1.20 fails (`--fail-on-regression`). A run outside its noise ceiling, a
+  different environment fingerprint or a baseline row that itself varies
+  more than the ceiling is reported as inconclusive, never as a false pass
+  or a false failure. Exactly 1.20 passes by the strict rule; the budget is
+  consumed at 20%.
+
+Registered baseline (2026-12-18, Linux x64, 4 CPUs, Node 24, AMD Ryzen 3
+3200G, host load average 8.31-9.56 on 4 CPUs): 4 valid runs out of 5. p50/p95
+in milliseconds: `corpus-load` 1.399/3.868, `snapshot-build` 78.134/117.231,
+`snapshot-verify` 6.234/11.531, `index-build` 19.186/35.534, `query-rank`
+0.606/2.791, `pack` 17.495/38.967, `mcp-roundtrip` 20.825/41.026. The host is
+very noisy: between-run spread exceeds the 10% ceiling for every benchmark,
+so the gate reports those rows but does not gate them until a baseline is
+registered on a quieter machine. On GitHub runners the environment
+fingerprint differs, so the job is a recorded, inconclusive run until a
+runner baseline is registered. That is the documented bootstrap, not a pass.
+
+Limitations: the baseline is scoped to one environment class; CPU frequency
+scaling, other tenants and disk caches are outside the measurement. A
+provisional or noisy baseline cannot gate; re-register it on a quiet host.
+The benchmark measures the runtime primitives, not a host model's answer.
 
 ## 4. Unit tests
 
