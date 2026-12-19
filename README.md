@@ -5,14 +5,14 @@ for [Nuxt Super Skills](https://github.com/enerBydev/Nuxt-Super-Skills): a
 portable, versioned Nuxt fullstack knowledge pack for AI agents, exposed
 through a CLI and a read-only MCP server.
 
-**Status: M4 release readiness.** M0 documentation and governance are
+**Status: M5 complete; v0.1.0 release candidate; v1.0 readiness review NO-GO.** M0 documentation and governance are
 complete; the offline knowledge core (M1), the `nuxt-skills` CLI with every
 command implemented and a frozen output contract (M2–M3), the read-only MCP server and the host
 adapters with an evidence-backed host matrix (M3), and the release, staging,
 observability, benchmark and security work (M4) are implemented. The current
 package version is `0.1.0`, the ISS-M4-008 release candidate, and nothing is
 published to npm yet: the `v0.1.0` tag is created on `main` after promotion,
-so it is not a shipped version. The verified fixture-corpus snapshot is
+so it is not a shipped version. M5 adds the ingestion pipeline, snapshot publication, the retrieval evaluation harness, the reproducible quality dashboard and the first domain-expansion wave, and records two no-go decisions: ADR-0013 (cloud mirror) and ADR-0014 (multi-agent runtime). The v1.0 readiness review concludes NO-GO with owner-assigned blockers, so v1.0 is not declared. The verified fixture-corpus snapshot is
 `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
 (the ID recorded for the unreleased line; a real release will name its own
 snapshot). Only Linux is a supported platform today, and only Claude Code
