@@ -30,3 +30,4 @@ fails if a file is missing here or an entry does not exist.
 | `adr/0011-adapter-capability-matrix.md` | ADR: adapter capability claims | Audit: unique ADR ID, filename match, linked from README |
 | `adr/0012-offline-first-profiles.md` | ADR: offline-first profiles | Audit: unique ADR ID, filename match, linked from README |
 | `adr/0013-cloud-profile-decision.md` | ADR: no cloud mirror in the MVP line, with the measured local approximation, privacy, authentication, cost and reopening conditions | Audit: unique ADR ID, filename match, linked from README |
+| `adr/0014-multi-agent-runtime-decision.md` | ADR: no multi-agent runtime in the MVP line, with the three options compared on security, determinism, cost and maintainability, the structural measurement and the missing evidence for a future go | Audit: unique ADR ID, filename match, linked from README |
