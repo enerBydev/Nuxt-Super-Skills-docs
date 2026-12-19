@@ -321,10 +321,12 @@ reviewer accepts the new numbers with
 `npm run eval:accept -- --note "<why>"`, which rewrites the baseline with the
 note; `--baseline` prints the current metrics without comparing, `--json`
 emits the machine-readable report and `--holdout` selects the holdout set.
-`--accept` refuses to record a metric below the previous baseline (a note is
-not enough to bless a regression); an intentional exception needs
-`--override`, and the note then lands in the baseline as the override reason
-together with the regressed metric names.
+`--accept` refuses to record a metric below the previous baseline, at the
+aggregate and per-query level, and refuses any failing expected-empty query
+(including a newly added one); an unreadable previous baseline is refused
+too. A note is not enough to bless a regression: an intentional exception
+needs `--override`, and the note then lands in the baseline as the override
+reason together with the regressed metric names.
 
 Registered baseline (2026-12-19, Linux x64, 4 CPUs, Node 24.22.3, ranking
 `bm25-v1`, 25 documents, 25 chunks, index
