@@ -199,32 +199,40 @@ Methodology:
   absolute times are not comparable across runs, while the interleaved lane
   ratio still estimates within-run noise.
 - A baseline is registered only from runs that are valid, and only after
-  three of them (`--register` defaults to three attempts and refuses to write
-  without `--allow-provisional`). The baseline stores the median p50/p95/p99,
-  the worst lane ratio, the spread between its own runs and the environment
-  fingerprint (Node major, platform, architecture, CPU count and model).
-- The gate compares p50 ratios, never absolute milliseconds. A ratio above
-  1.20 fails (`--fail-on-regression`). A run outside its noise ceiling, a
-  different environment fingerprint or a baseline row that itself varies
-  more than the ceiling is reported as inconclusive, never as a false pass
-  or a false failure. Exactly 1.20 passes by the strict rule; the budget is
-  consumed at 20%.
+  three of them (`--register` runs three attempts by default, refuses to write
+  without three valid runs unless `--allow-provisional` is passed, and marks a
+  baseline with fewer than three as `provisional`). The baseline stores the
+  median p50/p95/p99, the per-run p50s, the worst lane ratio, the spread
+  between its own runs and the environment fingerprint (Node major, platform,
+  architecture, CPU count and model). A non-provisional baseline must carry
+  the per-run p50s; that schema rule is enforced by the policy test.
+- The gate compares p50 ratios, never absolute milliseconds. A ratio at or
+  above 1.20 fails (`--fail-on-regression`): the 20% budget is consumed at the
+  boundary, so 1.19 passes and 1.20 fails. A run outside its noise ceiling, a
+  different environment fingerprint, a changed workload definition, a
+  baseline row missing from the run or a baseline row that itself varies more
+  than the ceiling makes the gate inconclusive, never a false pass or a false
+  failure. A missing baseline file is a policy error (exit 2), not a crash.
 
 Registered baseline (2026-12-18, Linux x64, 4 CPUs, Node 24, AMD Ryzen 3
-3200G, host load average 8.31-9.56 on 4 CPUs): 4 valid runs out of 5. p50/p95
-in milliseconds: `corpus-load` 1.399/3.868, `snapshot-build` 78.134/117.231,
-`snapshot-verify` 6.234/11.531, `index-build` 19.186/35.534, `query-rank`
-0.606/2.791, `pack` 17.495/38.967, `mcp-roundtrip` 20.825/41.026. The host is
-very noisy: between-run spread exceeds the 10% ceiling for every benchmark,
-so the gate reports those rows but does not gate them until a baseline is
-registered on a quieter machine. On GitHub runners the environment
-fingerprint differs, so the job is a recorded, inconclusive run until a
-runner baseline is registered. That is the documented bootstrap, not a pass.
+3200G, host load average 0.41-1.22 on 4 CPUs): 5 valid runs out of 5. p50/p95
+in milliseconds: `corpus-load` 0.710/1.001, `snapshot-build` 23.788/31.262,
+`snapshot-verify` 2.760/3.153, `index-build` 11.284/14.166, `query-rank`
+0.603/0.954, `pack` 10.882/13.136, `mcp-roundtrip` 12.605/17.228. One of the
+five runs was hit by a host spike, so the between-run spread still exceeds
+the 10% ceiling for six of the seven benchmarks (`snapshot-build` is 6.4%);
+the gate reports those rows but does not gate them. The same code measured
+38.8 ms and 25.6 ms for `snapshot-build` in two consecutive valid runs, so
+disk-bound rows can drift beyond the baseline's own spread even when the host
+looks quiet. On GitHub runners the environment fingerprint differs, so the
+job is a recorded, inconclusive run until a runner baseline is registered.
+That is the documented bootstrap, not a pass.
 
 Limitations: the baseline is scoped to one environment class; CPU frequency
-scaling, other tenants and disk caches are outside the measurement. A
-provisional or noisy baseline cannot gate; re-register it on a quiet host.
-The benchmark measures the runtime primitives, not a host model's answer.
+scaling, other tenants and disk caches are outside the measurement, and they
+can move a ratio by more than 20% without any code change. A provisional or
+noisy baseline cannot gate; re-register it on a quiet host. The benchmark
+measures the runtime primitives, not a host model's answer.
 
 ## 4. Unit tests
 
