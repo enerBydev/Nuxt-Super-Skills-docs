@@ -52,7 +52,7 @@ advisory macOS and Windows legs are currently red; see §3.
 | Determinism | Byte-identical output across environments and repetitions | Medium | Every change |
 | Security | Traversal, symlinks, malicious content, oversized input, secrets | Medium | Every change |
 | Host end-to-end | Adapter installs and MCP handshake in a real or faithfully simulated host | Slow | Release candidate |
-| Performance | p95 latency, index build time, memory | Slow | Release candidate |
+| Performance | p50/p95 latency, index build, noise floor | Slow | Every change (ratio gate; inconclusive when noisy) |
 
 ## 3. Documentation audit (M0, implemented)
 
@@ -162,6 +162,81 @@ documented reason. `fail-fast: false`
 keeps one red leg from hiding the others, and the concurrency group
 `ci-<workflow>-<ref>` with `cancel-in-progress: true` cancels a superseded run
 instead of letting it compete for runners.
+
+### Performance benchmark and ratio gate (M4-005, implemented)
+
+Command: `npm run bench` (or `node scripts/benchmark.mjs`); the CI job is
+`benchmark` in `.github/workflows/ci.yml`. The registered baseline is
+`benchmark/baseline.json` in the main repository, not in `docs/internal`,
+because the public `ci` workflow never checks out the private documentation.
+
+The benchmark is offline and deterministic: every input comes from
+`packages/core/test/fixtures/corpus` and the fixed pipeline queries. It
+measures the real hot paths of `@nuxt-skills/core` plus one in-process MCP
+round-trip:
+
+| Benchmark | Workload |
+| --- | --- |
+| `corpus-load` | `loadCorpus` + `loadSourceRegistry` + `resolveCorpusSources` |
+| `snapshot-build` | `buildSnapshot` into a fresh store per iteration |
+| `snapshot-verify` | `verifySnapshot` of one prebuilt snapshot |
+| `index-build` | `buildInvertedIndex` over the manifest units' chunks |
+| `query-rank` | `parseQuery` + `rankIndex` for the six pipeline queries |
+| `pack` | `packHits` for every ranking and budgets 128/64/32/1 |
+| `mcp-roundtrip` | `createMcpServer` + `handleLine(tools/call search_docs)` |
+
+Methodology:
+
+- Warmup, then two identical lanes interleaved (the order flips every pair)
+  so both lanes see the same load. Iterations are adaptive: a minimum count,
+  a time target and a maximum per benchmark.
+- p50, p95, p99, min, max and mean use linear-interpolation quantiles (R-7,
+  the numpy default) over the pooled samples of both lanes.
+- The noise floor is the worst lane-to-lane p50 spread. A run is valid only
+  when it is within the noise ceiling (10%, half of the 20% regression
+  budget). The load average, per-CPU load and a memory point sample are
+  recorded with every run; high load is reported as a warning because
+  absolute times are not comparable across runs, while the interleaved lane
+  ratio still estimates within-run noise.
+- A baseline is registered only from runs that are valid, and only after
+  three of them (`--register` runs three attempts by default, refuses to write
+  without three valid runs unless `--allow-provisional` is passed, and marks a
+  baseline with fewer than three as `provisional`). The baseline stores the
+  median p50/p95/p99, the per-run p50/p95/p99, the worst lane ratio, the
+  spread between its own runs and the environment fingerprint (Node major,
+  platform, architecture, CPU count and model). A non-provisional baseline
+  must carry the per-run p50s, and an empty `benchmarks` object is rejected;
+  both schema rules are enforced by the policy test. A provisional baseline is
+  always inconclusive: it can inform, never gate.
+- The gate compares p50 ratios, never absolute milliseconds. A ratio at or
+  above 1.20 fails (`--fail-on-regression`): the 20% budget is consumed at the
+  boundary, so 1.19 passes and 1.20 fails. A run outside its noise ceiling, a
+  different environment fingerprint, a changed workload definition, a
+  baseline row missing from the run or a baseline row that itself varies more
+  than the ceiling makes the gate inconclusive, never a false pass or a false
+  failure. A missing baseline file is a policy error (exit 2), not a crash.
+  `--simulate-regression` bypasses run validity and row reliability on
+  purpose: it proves the threshold arithmetic, not the measurement.
+
+Registered baseline (2026-12-18, Linux x64, 4 CPUs, Node 24, AMD Ryzen 3
+3200G; load average at registration 0.51-0.94 over 1 minute, 0.89-0.96 over
+5 and 4.08-4.18 over 15): 5 valid runs out of 5. p50/p95 in milliseconds:
+`corpus-load` 0.624/0.792, `snapshot-build` 23.682/32.502, `snapshot-verify`
+2.650/3.172, `index-build` 10.258/11.901, `query-rank` 0.517/0.571, `pack`
+11.607/12.739, `mcp-roundtrip` 11.563/13.359. Even on a quiet host the
+between-run spread of the p50 exceeds the 10% ceiling for six of the seven
+benchmarks (17-52%; `snapshot-build` is 5.6%), so only that row is gated. The
+same code measured 38.8 ms and 25.6 ms for `snapshot-build` in two
+consecutive valid runs earlier, so disk-bound rows can still drift beyond the
+baseline's own spread. On GitHub runners the environment fingerprint differs,
+so the job is a recorded, inconclusive run until a runner baseline is
+registered. That is the documented bootstrap, not a pass.
+
+Limitations: the baseline is scoped to one environment class; CPU frequency
+scaling, other tenants and disk caches are outside the measurement, and they
+can move a ratio by more than 20% without any code change. A provisional or
+noisy baseline cannot gate; re-register it on a quiet host. The benchmark
+measures the runtime primitives, not a host model's answer.
 
 ## 4. Unit tests
 
