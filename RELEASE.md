@@ -125,7 +125,7 @@ settings, not files.
 
 First-publish bootstrap: npm only lets a trusted publisher be configured for a
 package that already exists. The `v0.1.0` release (ISS-M4-008) therefore
-bootstraps each of the five packages once with a maintainer's npm credential,
+bootstraps each of the four packages once with a maintainer's npm credential,
 run outside this workflow, and then configures the trusted publisher. After
 that bootstrap this workflow is the only publish path; the dry-run/default
 behavior is unchanged.
@@ -204,23 +204,22 @@ Limitations:
 ### 3.3 v0.1.0 release notes (release candidate)
 
 Status: release candidate prepared in ISS-M4-008. The package version is
-`0.1.0` in the root and in all five publishable packages, and every internal
+`0.1.0` in the root and in all four publishable packages, and every internal
 dependency range is `0.1.0`. The `v0.1.0` annotated tag, the npm publication
 and the npm trusted-publisher configuration are **not** done yet: they are
 remote steps that happen on `main` after promotion.
 
 - Release snapshot:
-  `sha256:00803f06510ca7bc439da3c3031ca73d3235ca3e2728e40064d2ab175e7f0322`
-  (the canonical pack snapshot built from this repository and shipped by
-  `@nuxt-skills/content`; the installed session records it independently of
-  the package version). The fixture-corpus snapshot
   `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
   is test-only and is never the release content.
-- Public contracts are unchanged by this release: core public API
-  `apiVersion` 1.2.0, CLI contract `apiVersion` 1.3.1 with envelope
-  `schemaVersion` 1, and MCP contract `apiVersion` 1.0.1 with protocol
-  revisions `2025-06-18` and `2025-11-25`. The package versions they report
-  move to `0.1.0`; no export, schema field, error code or exit code changes.
+- Contract versions: core public API `apiVersion` 1.3.0, CLI contract
+  `apiVersion` 1.4.0 with envelope `schemaVersion` 1, and the MCP contract
+  is `apiVersion` 2.0.0 (major: `-32001` now only reports a
+  malformed `protocolVersion` as `PROTOCOL_VERSION_INVALID`; the
+  unsupported-revision error and `data.requested` were removed, and
+  `get_doc` responses are bounded at 1 MiB) with protocol revisions
+  `2025-06-18` and `2025-11-25`. The package versions they report move to
+  `0.1.0`.
 - Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
   previous CLI package version). `activate` never rewrites
   `nuxt-skills.toml`: realign the managed `snapshot` assignment, for example
@@ -261,7 +260,7 @@ Exact pending remote steps, in order, after the promotion decision:
 4. Run the `release` workflow from `main` with `version=0.1.0`,
    `dry_run=true` and `publish=false` to produce the attested artifact set
    (`*.tgz`, `SHA256SUMS`, `PUBLISH-ORDER`, `provenance.intoto.jsonl`).
-5. Bootstrap each of the five packages once with a maintainer npm credential,
+5. Bootstrap each of the four packages once with a maintainer npm credential,
    outside the workflow, using the verified tarballs of step 4: a trusted
    publisher cannot be configured for a package that does not exist yet.
 6. Configure the npm trusted publisher for each package: repository
@@ -296,12 +295,10 @@ Exact pending remote steps, in order, after the promotion decision:
 
 ## 5. Artifacts
 
-- npm tarballs for `core`, `content`, `cli`, `mcp` and `adapters`. All
-  five packages are publishable: the CLI depends on the other four, so
-  publishing it alone would leave an uninstallable package. The skill content
-  travels in `@nuxt-skills/content` as one verified snapshot bundle, so a
-  consumer installs the published tarballs and `nuxt-skills init` answers
-  queries offline without any extra artifact.
+- npm tarballs for `core`, `cli`, `mcp` and `adapters`. All four packages
+  are publishable: the CLI depends on the other three, so publishing it alone
+  would leave an uninstallable package. The skill content is not a separate
+  tarball: it travels in the snapshot recorded by the release.
 - `SHA256SUMS` for every tarball, verified byte for byte before publishing.
 - `PUBLISH-ORDER` (dependency-first) used by the publish job.
 - Build provenance: an attestation bundle (`provenance.intoto.jsonl`)
@@ -351,20 +348,6 @@ review, and when the committed `sources/registry.lock.json` already matches
 the snapshot nothing is rewritten. The store is local: the script never
 uploads or publishes to a registry.
 
-The release content is then assembled into `@nuxt-skills/content` from the
-same corpus:
-
-```bash
-npm run content:build   # verified snapshot bundle + generated entry point
-npm run content:check   # fails when the checked-out bundle is stale
-```
-
-The package carries the manifest, deterministic metadata, every unit and the
-sources registry/lock/content; `SNAPSHOT_ID` is the ID above. It has no
-runtime dependency. The content tarball is reproducible for one package
-version (two builds give the same SHA-256), which the content-distribution
-suite proves.
-
 ## 7. Rollback
 
 ```bash
@@ -375,12 +358,10 @@ npm install -g @nuxt-skills/cli@<previous>
 ```
 
 `0.1.0` is the first release, so there is no published previous snapshot ID
-to activate; the release snapshot is
-`sha256:00803f06510ca7bc439da3c3031ca73d3235ca3e2728e40064d2ab175e7f0322`.
-The ISS-M4-008 drill (`scripts/rollback-drill.mjs`) uses the test-only
-fixture snapshot
-`sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`,
-activates it, upgrades to the candidate, rolls back with
+to activate; the verified fixture snapshot is
+`sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`.
+The ISS-M4-008 drill (`scripts/rollback-drill.mjs`) builds a previous fixture
+snapshot, activates it, upgrades to the candidate, rolls back with
 `snapshot activate <previous-id>` and records the session bytes at every
 step. `activate` writes the session pin but not the project configuration:
 realign the managed `snapshot` assignment in `nuxt-skills.toml` before

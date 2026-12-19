@@ -890,13 +890,18 @@ silently switching.
   is rejected before anything is allocated and a line that is both over-deep
   and malformed is `REQUEST_TOO_DEEP`, never a crash.
 - Supported protocol revisions: `2025-06-18` and `2025-11-25`.
-  `initialize` echoes the requested revision when it is supported. Any
-  other revision returns JSON-RPC error `-32001`
-  (`PROTOCOL_VERSION_UNSUPPORTED`) with `data.requested` and
-  `data.supported`; the server never crashes and a later valid
-  `initialize` still succeeds. `protocolVersion` is the only required
-  `initialize` param; `capabilities` and `clientInfo` are validated as
-  objects when present and otherwise ignored.
+  `initialize` echoes the requested revision when it is supported. For any
+  other well-formed revision it returns a normal result whose
+  `protocolVersion` is `2025-11-25`, the latest revision the server
+  supports, as the MCP lifecycle requires ("If the server does not support
+  the requested version it MUST respond with another version it supports").
+  Only a malformed `protocolVersion` is an error: a value that is not a
+  string, is empty, is longer than 32 characters, or contains control or
+  non-ASCII characters returns JSON-RPC error `-32001`
+  (`data.code` `PROTOCOL_VERSION_INVALID`, with `field`,
+  `detail` and `supported`). `protocolVersion` is the only required
+  `initialize` param (a missing one is `-32602`); `capabilities` and
+  `clientInfo` are validated as objects when present and otherwise ignored.
 - `initialize` negotiates the protocol version and declares server info
   (`name: nuxt-skills`, version from the package).
 - Capabilities: tools and resources only (`tools.listChanged: false`,
@@ -930,15 +935,28 @@ silently switching.
   arbitrary handler code, so this remains a documented limitation (M3-005
   pins the guarantees it can make: zero in-flight requests and no late
   response).
+- `notifications/cancelled` with `params.requestId` (string or number)
+  aborts the matching in-flight request: its handler `AbortSignal` fires,
+  its slot is released and no response is written for it, even when the
+  handler ignores the signal. An unknown, malformed or already completed id
+  is ignored, and the notification itself never gets a response. The stdio
+  runner dispatches one frame at a time, so a cancellation sent over stdio is
+  read only after the request it names has settled; it is effective where
+  dispatch is concurrent (the `createMcpServer` API, up to four in flight).
+  This is a documented limitation of the serial stdio loop.
+- The request timeout (`REQUEST_TIMEOUT_MS`, 5 s) is a timer on the event
+  loop, so it bounds asynchronous handlers. A synchronous handler that blocks
+  the loop past the deadline cannot be interrupted: it completes and its
+  result is returned (pinned by a test). A handler that ignores its
+  `AbortSignal` may keep running after `TIMEOUT`, but the response is
+  already sent, the in-flight count is back to zero and no late response is
+  written.
 - Lifecycle ordering (`initialize` first, `notifications/initialized`
   before normal operation) is not enforced: each valid method is answered
   independently. This remains a documented limitation.
 - Known limitations: `JSON.parse` keeps the last value of a duplicated JSON
   member and the server never merges untrusted objects, so a duplicate can
-  only select one bounded value; a handler that ignores its abort signal may
-  keep running after `TIMEOUT` - the response is already sent, the in-flight
-  count is back to zero and no late response is written, but the handler
-  itself cannot be preempted; there is no idle read timeout (the host owns
+  only select one bounded value; there is no idle read timeout (the host owns
   the pipe lifetime), so a client that never sends a newline keeps the
   process waiting with a bounded buffer.
 
@@ -973,7 +991,7 @@ error codes are:
 | `NOT_FOUND_DOCUMENT` | `get_doc`: the document ID is well formed but not in the snapshot; `details.id` |
 | `NOT_FOUND_CHUNK` | `get_doc`: the chunk ID is well formed but not in the snapshot; `details.id` |
 | `NOT_FOUND_SOURCE` | `get_source`: the source ID is well formed but not declared; `details.id` |
-| `DOCUMENT_TOO_LARGE` | `get_doc`: the document does not fit `maxTokens`; never truncated; `details.id`, `details.contentTokens`, `details.maxTokens` |
+| `DOCUMENT_TOO_LARGE` | `get_doc`: the document does not fit `maxTokens` (`details.id`, `details.contentTokens`, `details.maxTokens`) or the 1 MiB response bound (`details.id`, `details.bytes`, `details.limit`); never truncated |
 | `PROVENANCE_LICENCE_MISSING` | The document has no redistributed licence; `details.id` |
 | `PROVENANCE_LICENCE_BLOCKED` | The document's licence is blocked by policy; `details.id` |
 | `SNAPSHOT_UNIT_ENCODING`, `SNAPSHOT_UNIT_CHANGED`, `SNAPSHOT_REGISTRY_MISSING`, `SNAPSHOT_DOCUMENT_DUPLICATE` | Integrity of the pinned snapshot failed while serving; the unit path is snapshot-relative |
@@ -1015,7 +1033,13 @@ limit, maxTokens, totalHits, hits, pack }`.
 - Invalid query grammar (`QUERY_*`) is `TOOL_ARGUMENT_INVALID` with
   `field: "query"` and `detail` equal to the core code.
 - One document is one chunk (ordinal 0) until heading-aware chunking exists,
-  so packing operates on whole documents. The index is built per call.
+  so packing operates on whole documents. The inverted index is built once
+  per server over the pinned snapshot and reused by every call: the snapshot
+  is immutable for the server's lifetime. Its unit hashes are checked on that
+  first read only, so a unit changed on disk afterwards is not re-detected
+  until the server restarts (the same assumption as the session pin,
+  ADR-0003); the cached chunk map is readonly at the type level and no tool
+  mutates it.
 
 #### `get_doc`
 
@@ -1035,9 +1059,17 @@ not in the snapshot is `NOT_FOUND_DOCUMENT` or `NOT_FOUND_CHUNK` and carries
 `details.id`. Every document currently has exactly one chunk (ordinal 0), so
 `#<n>` with `n > 0` is `NOT_FOUND_CHUNK`. `maxTokens` counts content tokens
 with the versioned tokenizer in index mode (not the packing overhead); a
-document over the budget is `DOCUMENT_TOO_LARGE`, never truncated. The
-content is read from the verified snapshot with its hash and size re-checked,
-and a missing or blocked licence is an error instead of content.
+document over the budget is `DOCUMENT_TOO_LARGE`, never truncated.
+
+The serialized result is also bounded by `MAX_RESPONSE_BYTES` (1 MiB, §5.4).
+A document that would exceed the bound - with or without `maxTokens` - is
+refused whole with `DOCUMENT_TOO_LARGE` and `details { id, bytes, limit }`,
+never truncated. The content is returned exactly once, in
+`structuredContent.content`; the text block is only a summary (document and
+chunk ID, kind, licence, byte size and citations), so a document is never
+serialized twice. The content is read from the verified snapshot with its
+hash and size re-checked, and a missing or blocked licence is an error
+instead of content.
 
 #### `list_skills`
 
@@ -1192,13 +1224,14 @@ never truncated: one over the limit is an error.
 | Source ID | 64 characters | `TOOL_ARGUMENT_INVALID` (`sourceId`) |
 | Resource bytes | 256 KiB | `RESOURCE_TOO_LARGE` (`-32603`, M3-003) |
 | Resource URI length | 1024 code units | `RESOURCE_URI_INVALID` (`-32602`, M3-003) |
+| Tool response bytes | 1 MiB | `DOCUMENT_TOO_LARGE` (`get_doc`; never truncated) |
 | Request bytes / message bytes / line bytes | 1 MiB | `REQUEST_TOO_LARGE` (JSON-RPC `-32600`) |
 | JSON nesting depth | 32 | `REQUEST_TOO_DEEP` (`-32600`) |
 | JSON-RPC id length | 128 code units | `INVALID_ID` (`-32600`) |
 | Method name length | 128 characters | `INVALID_METHOD` (`-32600`) |
-| Protocol version length | 32 characters | `INVALID_PARAMS` (`-32602`) |
+| Protocol version length | 32 characters | `PROTOCOL_VERSION_INVALID` (`-32001`) |
 | Concurrent requests | 4 | `BUSY` (`-32002`) |
-| Request timeout | 5 s | `TIMEOUT` (`-32003`) |
+| Request timeout | 5 s | `TIMEOUT` (`-32003`); asynchronous handlers only |
 | Shutdown grace | 2 s | exit 1 if a request does not drain |
 | Diagnostic line | 512 code units | truncated with `…` |
 
@@ -1241,7 +1274,7 @@ trace, a host path or a secret.
 | Resource over 256 KiB | -32603 | Internal error | `RESOURCE_TOO_LARGE` with `uri`, `limit` and `size` |
 | Resource read failure (no pinned snapshot, integrity, provenance, licence) | -32603 | Internal error | `SNAPSHOT_UNAVAILABLE`, `RESOURCE_READ_FAILED`, `PROVENANCE_LICENCE_MISSING` or `PROVENANCE_LICENCE_BLOCKED` with `uri` and `cause`/`id` |
 | Unknown method | -32601 | Method not found | `METHOD_NOT_FOUND` with `method` |
-| Unsupported protocol revision | -32001 | Unsupported protocol version | `PROTOCOL_VERSION_UNSUPPORTED` |
+| Malformed `protocolVersion` (not a string, empty, over 32 characters, control/non-ASCII) | -32001 | Invalid protocol version | `PROTOCOL_VERSION_INVALID` with `field`, `detail` and `supported` |
 | More than 4 concurrent requests | -32002 | Server busy | `BUSY` |
 | Request over 5 s | -32003 | Request timeout | `TIMEOUT` |
 | Handler failure | -32603 | Internal error | `INTERNAL_ERROR` |
@@ -1292,8 +1325,9 @@ with a migration note. Error codes are never repurposed, and a deprecated tool
 stays in `tools/list` until it is removed.
 
 Both supported revisions (`2025-06-18` and `2025-11-25`) are promised the
-same contract: `initialize` echoes the requested revision and any other
-revision is `-32001` with the supported list. Under each revision the
+same contract: `initialize` echoes a supported requested revision and
+counter-offers `2025-11-25` for any other well-formed one; only a malformed
+value is `-32001`. Under each revision the
 contract suite executes `initialize`, `tools/list`, every `tools/call` (all
 six tools), `resources/list` and `resources/read` of every URI form. The
 schema's `x-revision-coverage` extension records that claim and the suite
@@ -1368,7 +1402,7 @@ one is major.
 
 Current contract versions in this build: core public API `apiVersion`
 `1.2.0` (§16.2), CLI contract `apiVersion` `1.3.1` with envelope
-`schemaVersion` 1, and MCP contract `apiVersion` `1.0.1` with protocol
+`schemaVersion` 1, and MCP contract `apiVersion` `2.0.0` with protocol
 revisions `2025-06-18` and `2025-11-25`. The package version of all four
 workspaces is `0.1.0`, the ISS-M4-008 release candidate; the `v0.1.0` tag is
 created on `main` after promotion.

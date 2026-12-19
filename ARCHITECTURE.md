@@ -480,9 +480,12 @@ request order, and the four-request concurrency bound applies to embedders
 that call `handleValue` concurrently. JSON-RPC correlation is always by
 `id`, never by arrival position - a handler that finishes out of order still
 produces its own id - and a fifth concurrent request is rejected with `BUSY`
-for its own id. The search index is built per call, so no request can observe
-another request's index, and the source registry is loaded lazily per server
-instance.
+for its own id. The search index and the source registry are built at most
+once per server instance over the immutable pinned snapshot and shared
+read-only: no request can change what another observes. A
+`notifications/cancelled` aborts the matching in-flight request through the
+programmatic API; the serial stdio loop reads it only after the request it
+names has settled.
 
 ## 9. Profiles
 

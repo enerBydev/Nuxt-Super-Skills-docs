@@ -637,8 +637,9 @@ repeats and that a swapped or corrupt snapshot is refused.
 
 The MCP protocol suite (`packages/mcp/test/protocol.test.mjs`) spawns the
 built server and speaks newline-delimited JSON-RPC over stdin/stdout, never a
-mock: both supported protocol revisions; an unsupported revision returning
-`-32001` with `data.requested`/`data.supported` and a later valid
+mock: both supported protocol revisions; an unknown revision (old, future and
+far future) counter-offered with `2025-11-25` in a normal result, a malformed
+version returning `-32001` `PROTOCOL_VERSION_INVALID` and a later valid
 `initialize` succeeding; invalid JSON and invalid UTF-8 (`-32700`);
 non-message JSON and JSON-RPC batches (`-32600`); unknown methods (`resources/subscribe`, `prompts/list`,
 `sampling/createMessage`, `elicitation/create`; `-32601`); invalid `initialize`,
@@ -1067,8 +1068,9 @@ Limitations:
 - The stdio runner dispatches one frame at a time, so the documented
   four-request concurrency bound is only exercised through the programmatic
   API; stdio responses are in request order.
-- The search index is built per call (no cache), which keeps request
-  isolation trivial but repeats work.
+- The search index is built once per server instance (the pinned snapshot
+  is immutable), so request isolation comes from sharing an immutable value
+  instead of rebuilding it; a test asserts two calls reuse one build.
 - Runtime evidence is Linux-only for support purposes: the advisory macOS and
   Windows CI legs executed on PR #83 and are red (see §3), as everywhere else
   in this repository.
