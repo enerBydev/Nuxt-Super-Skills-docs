@@ -1,11 +1,10 @@
 # Architecture
 
-Status: specified in M0 and implemented across M1–M4; the `v0.1.0`
-release itself is still pending (ISS-M4-008). This document describes the MVP
-architecture and the invariants the implementation must preserve. The
-per-section notes record what actually exists; anything still missing is
-marked as planned. The current package version is `0.0.0`, not a shipped
-version.
+Status: specified in M0 and implemented across M1–M4; the `0.1.0`
+release candidate is prepared and the `v0.1.0` tag is still pending the
+remote steps of ISS-M4-008. This document describes the MVP architecture and
+the invariants the implementation must preserve. The per-section notes record
+what actually exists; anything still missing is marked as planned.
 
 ## 1. Context
 

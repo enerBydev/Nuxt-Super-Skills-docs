@@ -129,6 +129,9 @@ client -> tools/list
 server -> result tools [search_docs, get_doc, list_skills, list_sources, get_source, snapshot_info]
 ```
 
+The transcript was recorded with the `0.0.0` development build; `0.1.0`
+reports its own version in `serverInfo`.
+
 The `server/discover` probe is expected: the host offers a newer MCP
 revision first and falls back to `initialize` when the server does not
 implement it. The L2 claim rests on the initialize result and the tools/list
