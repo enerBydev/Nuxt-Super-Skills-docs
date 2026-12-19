@@ -580,7 +580,15 @@ Per package:
   file keeps its exact mode. Round 3 adds: an unclosed multi-line array,
   inline table, `"""` or `'''` value is refused on install and on a second
   install with the file untouched, and a force replacement keeps a leading
-  UTF-8 BOM.
+  UTF-8 BOM. Hardening (ISS-H1-005, #107) adds: a manifest built from
+  `path.win32` entries is parsed and normalized (drive letter and UNC) and a
+  written manifest is portable POSIX; a CRLF JSONC document gains no lone LF
+  and a one-segment key path merges; repeated `[[profiles.work]]` elements
+  merge while a real TOML duplicate is refused; detection ignores a foreign
+  skills directory, a lookalike marker and a same-named foreign MCP entry; an
+  empty skills source is skipped rather than "installed" with zero files; a
+  forced install over drift refreshes the backup so uninstall restores the
+  user's edits byte-exactly; and a directory fsync failure is reported.
 - `hosts.test.mjs` adds the host verification matrix: per host, read-only
   detection, the exact installed file set, an idempotent second install and a
   byte-exact uninstall in a fixture home; a verification ledger that refuses an

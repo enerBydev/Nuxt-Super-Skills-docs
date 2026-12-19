@@ -766,7 +766,11 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   nothing. Per host it reports whether the host is present, whether
   `nuxt-skills` content is already installed, the evidenced capability level
   (from `HOST_VERIFICATION`: L2 for Claude Code after the real host handshake,
-  L0/L1 elsewhere) and every inspected path with its kind.
+  L0/L1 elsewhere) and every inspected path with its kind. `installed` is
+  true only for managed content: one instruction block whose marker is well
+  formed, whose body hash matches the marker and whose host is this host, or
+  the exact declared MCP entry. A skills directory (empty or not), a
+  lookalike marker or a same-named foreign MCP server never counts.
 - `plan` prints the install plan: every path (instruction file, MCP config,
   skill files when a skill source is provided, manifest and backups), the
   action per path, before/after SHA-256 and an exact unified diff. It writes
@@ -778,9 +782,14 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   idempotent
   (a second install changes no byte), atomic (temporary file, fsync, rename)
   and reversible (original bytes are backed up under
-  `<home>/adapters/<host>/files/<sha256>.orig`). An unmanaged collision is
+  `<home>/adapters/<host>/files/<sha256>.orig`). Manifest paths are stored
+  as absolute POSIX paths; a manifest written on Windows with drive-letter or
+  UNC paths is accepted and normalized when read. An unmanaged collision is
   refused with exit 2 unless `--force`; `--force` replaces only the
-  conflicting managed entry and still keeps the original backup.
+  conflicting managed entry. When a file drifted since the last install,
+  `--force` also refreshes its recorded original to the current bytes (with
+  a new backup), so a later uninstall restores the user's content instead of
+  the stale pre-install one.
   `--dry-run` writes nothing and returns the install data with
   `action: "install"`, `dryRun: true`, `installed: false` and
   `alreadyInstalled` equal to `upToDate` (it is the install plan, not the
@@ -788,7 +797,10 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   written by that run.
 - `uninstall` restores the backed-up bytes exactly (content and mode) and
   removes the manifest, backups and directories the install created (when
-  empty). If an installed file changed since install, it refuses with exit 4.
+  empty). If an installed file changed since install, it refuses with exit 4;
+  there is no `--force` on uninstall. After a forced install over drifted
+  content, uninstall restores the refreshed backup: the bytes that existed
+  just before the forced install, user edits included.
 
 Every subcommand emits the same data object with fixed field order:
 `action`, `host`, `operation`, `dryRun`, `force`, `stateDirectory`,
@@ -823,10 +835,15 @@ Limits and format rules:
   strings) are tracked as values, never mistaken for headers or keys, and a
   value still open at the end of the document is refused: merging into it
   would make the appended table part of the value. The merged TOML is
-  scanned again and refused if it would declare a path twice.
+  scanned again and refused if it would declare a path twice. Repeated
+  array-of-tables elements (`[[profiles.work]]`) are scoped: the same key in
+  two elements is not a duplicate, while a table redefined inside one element
+  or a table declared after an array of the same name is still refused.
 - JSON/JSONC (and TOML): comments, trailing commas and a leading UTF-8 BOM
-  are preserved. The MCP entry is inserted textually, so an entry replaced
-  by `--force` loses the comments inside that entry.
+  are preserved. Inserted lines follow the document's dominant line
+  terminator (a CRLF document never gains a lone LF), and a one-segment key
+  path is merged like any other. The MCP entry is inserted textually, so an
+  entry replaced by `--force` loses the comments inside that entry.
 - The plan diff is a valid unified diff with one hunk per file (common prefix
   and suffix trimmed, three context lines) and the standard
   `\ No newline at end of file` marker; it is exact but not a minimal edit
@@ -834,6 +851,11 @@ Limits and format rules:
 - File modes: a replaced file keeps its recorded mode exactly (independent of
   the process umask); a new file follows the umask. Uninstall restores both
   content and mode.
+- Durability: a directory fsync failure is an error (exit 1), not silently
+  ignored; only the Windows errors that mean "directory fsync unsupported"
+  are tolerated.
+- An empty skills source installs nothing and is reported as skipped, never
+  as installed with zero files.
 
 ### 4.11 `mcp` (M3-001, implemented)
 
