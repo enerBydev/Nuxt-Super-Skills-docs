@@ -216,20 +216,29 @@ specifier assembled before the call.
 ### 4.1 `init` (M2-002, implemented)
 
 ```text
-nuxt-skills init [--snapshot <id>] [--force] [--json]
+nuxt-skills init [--snapshot <id>] [--bundle <path>] [--force] [--json]
 ```
 
 Creates `nuxt-skills.toml` in the project root (or at `--config <path>`,
 which must already exist) and activates `.nuxt-skills/session.json` pinned to
-`--snapshot`, else the configured snapshot. It never builds or downloads a
-snapshot: the pin must already be installed in the snapshot store. The
-command is fully offline.
+`--snapshot`, else the configured snapshot. When neither is set, it installs
+the bundled content first: the verified snapshot shipped by the installed
+`@nuxt-skills/content` package (a CLI dependency) or the directory named by
+`--bundle`. `NUXT_SKILLS_CONTENT_DIR` overrides the bundled directory; an
+empty value disables it. It never downloads: every bundle is local and
+verified offline.
 
 Selection and verification:
 
 - Snapshot: `--snapshot` > `NUXT_SKILLS_SNAPSHOT` > project config > user
-  config. With none, exit 2 (`USAGE_SNAPSHOT_REQUIRED`). A value that is not
+  config > the bundled content (or `--bundle`). With none available, exit 2
+  (`USAGE_SNAPSHOT_REQUIRED`). A value that is not
   `sha256:<64 lowercase hex>` is exit 2 (`CONFIG_INVALID_VALUE`).
+- An explicit `--bundle` is installed even when a pin exists; a verified
+  bundle ID that disagrees with `--snapshot` or the configured pin is exit 2
+  (`USAGE_SNAPSHOT_CONFLICT`) before anything is written. A bundle path that
+  does not exist is exit 3 (`NOT_FOUND_BUNDLE`); a non-directory is exit 2
+  (`USAGE_BUNDLE_INVALID`).
 - The snapshot is fully verified (`verifySnapshot`, through
   `createSession`) before the first write. A missing store or snapshot is
   exit 5 (`SESSION_SNAPSHOT_UNAVAILABLE`); a corrupt snapshot is exit 4
@@ -272,8 +281,10 @@ Output:
   `sessionAction` (`created` | `replaced` | `unchanged`), in that
   order. Paths are absolute and POSIX-normalized.
 - Exit codes: 0 success; 2 invalid arguments or configuration, existing state
-  without `--force`, no snapshot; 4 corrupt snapshot or session integrity
-  failure; 5 snapshot or store not installed; 1 unexpected write failure.
+  without `--force`, no snapshot, a conflicting pin or a non-directory
+  `--bundle`; 3 a `--bundle` path that does not exist; 4 corrupt snapshot,
+  bundle or session integrity failure; 5 snapshot or store not installed;
+  1 unexpected write failure.
 
 ### 4.2 `list` (M2-003, implemented)
 
@@ -530,14 +541,15 @@ subcommand. `show`, `verify` of one ID and `activate` also set the envelope
 ### 4.7 `update` (M2-005, implemented)
 
 ```text
-nuxt-skills update --bundle <path> [--activate] [--json]
+nuxt-skills update [--bundle <path>] [--activate] [--json]
 ```
 
-Installs one snapshot from a local bundle directory. `--bundle` is required
-in this build: installing from the npm package is not available yet, so
-`update` without it is exit 2 (`USAGE_BUNDLE_REQUIRED`). `--activate` pins
-the installed snapshot in the project session; without it the current session
-keeps its pin.
+Installs one snapshot from a local bundle directory. Without `--bundle` it
+installs the bundle shipped by the installed `@nuxt-skills/content` package
+(or `NUXT_SKILLS_CONTENT_DIR` when set), so the command works offline from a
+plain `npm install`; `USAGE_BUNDLE_REQUIRED` (exit 2) remains only when
+neither is available. `--activate` pins the installed snapshot in the
+project session; without it the current session keeps its pin.
 
 Bundle format: a bundle is exactly one snapshot directory tree, the same
 layout the store publishes:
@@ -612,10 +624,10 @@ Output:
 - The output contains no timestamp, host name or bundle path: two runs in the
   same state are byte-identical.
 
-Exit codes: 0 success; 2 invalid arguments (missing or empty `--bundle`, a
-`--bundle` that is not a directory, a conflicting `--snapshot`, positional
-arguments, misplaced command options); 3 the bundle path does not exist
-(`NOT_FOUND_BUNDLE`); 4 the bundle is not a valid snapshot bundle (missing,
+Exit codes: 0 success; 2 invalid arguments (no `--bundle` and no bundled
+content, a `--bundle` that is not a directory, a conflicting `--snapshot`,
+positional arguments, misplaced command options); 3 the bundle path does not
+exist (`NOT_FOUND_BUNDLE`); 4 the bundle is not a valid snapshot bundle (missing,
 malformed, non-canonical or mismatched manifest, altered, missing, extra,
 oversized, symlinked or special unit, invalid `meta.json`, unsafe path,
 provenance mismatch) or the store holds an invalid snapshot under the same
