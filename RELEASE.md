@@ -215,7 +215,7 @@ remote steps that happen on `main` after promotion.
   independently of the package version).
 - Public contracts are unchanged by this release: core public API
   `apiVersion` 1.2.0, CLI contract `apiVersion` 1.3.1 with envelope
-  `schemaVersion` 1, and MCP contract `apiVersion` 1.0.1 with protocol
+  `schemaVersion` 1, and MCP contract `apiVersion` 2.0.0 with protocol
   revisions `2025-06-18` and `2025-11-25`. The package versions they report
   move to `0.1.0`; no export, schema field, error code or exit code changes.
 - Rollback: `nuxt-skills snapshot activate <previous-id>` (or reinstall the
