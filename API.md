@@ -3032,11 +3032,11 @@ sections 8–15 summarize it.
   details. They are not importable and their names do not appear in the
   contract.
 
-### 16.2 Frozen inventory (API version 1.2.0)
+### 16.2 Frozen inventory (API version 1.3.0)
 
-The contract has **400 exported names**: **228** have a runtime value
-(212 value-only plus 16 classes, which are also types) and **172** are
-type-only. The 19 documented groups are:
+The contract has **410 exported names**: **232** have a runtime value
+(216 value-only plus 16 classes, which are also types) and **178** are
+type-only. The 20 documented groups are:
 
 | Group | Exports | Domain |
 | --- | --- | --- |
@@ -3057,7 +3057,8 @@ type-only. The 19 documented groups are:
 | `ranking` | 17 | Versioned BM25 ranking |
 | `pack` | 20 | Token-budget packing with provenance |
 | `provenance` | 24 | Source records, citations and cited content |
-| `snapshot-context` | 21 | Session-pinned snapshot context shared by the CLI and MCP |
+| `snapshot-context` | 23 | Session-pinned snapshot context shared by the CLI and MCP |
+| `retrieval` | 8 | Shared chunking, document metadata and BM25 search for CLI, MCP, eval and benchmark |
 | `observability` | 47 | Structured local logs, metrics, spans, catalogs, redaction and sinks |
 
 ### 16.3 Stability promise
