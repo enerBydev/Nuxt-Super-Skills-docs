@@ -317,6 +317,58 @@ benchmark's first-source attribution for multi-source documents. The set is
 maintained by hand: a corpus change that removes an expected ID fails the
 harness and requires a reviewed query-set update plus a new baseline.
 
+### Quality dashboard (M5-004, implemented)
+
+Command: `npm run quality:report` (or `node scripts/coverage-report.mjs`).
+
+The dashboard measures nothing itself. It aggregates artifacts that other
+commands produced into one Markdown report and one JSON report, and it fails
+instead of inventing a value when an artifact is missing.
+
+| Section | Artifact | Default path | Accepted documents |
+| --- | --- | --- | --- |
+| Coverage | The CI coverage step | `coverage/lcov.info` | lcov, or the Node.js coverage text table (`coverage/coverage.txt`) |
+| Retrieval | `npm run eval -- --json` or the registered baseline | `eval/baseline.json` | `nuxt-skills-eval-report`, `nuxt-skills-eval-baseline` |
+| Performance | `npm run bench -- --json-out <file>` or the registered baseline | `benchmark/baseline.json` | `nuxt-skills-benchmark`, `nuxt-skills-benchmark-baseline` |
+| Errors by class | The frozen CLI and MCP error tables and the adapter taxonomy | `packages/cli/contracts/v1/errors.json`, `packages/mcp/contracts/v1/errors.json`, `packages/adapters/contracts/v1/errors.json` | Contract tables and the adapter taxonomy |
+
+Methodology:
+
+- Coverage comes from the same run as the CI coverage artifact. `ci.yml`
+  runs the suite once with the Node coverage flag, always writes the text
+  table and, when the runner's Node.js exposes the `lcov` test reporter, also
+  writes `coverage/lcov.info`. The dashboard reads line, branch and function
+  coverage from lcov; the text table has no absolute counts, so it reports
+  percentages only (`-` for covered/total).
+- The report records each artifact's SHA-256 and, only when the artifact is
+  inside the repository, its POSIX-relative path. It never records an external
+  path, a timestamp, a host name, a CPU, a load average or an environment
+  value: benchmark and evaluation baselines carry those fields and the
+  dashboard deliberately drops them.
+- The same artifact bytes always produce byte-identical Markdown and JSON.
+  Every list is sorted in code-unit order and the JSON keys are built in a
+  fixed order, so neither locale nor insertion order can change the output.
+- Errors by class come from the frozen inventories, never typed by hand: CLI
+  exit classes from the table the CLI contract suite executes, MCP JSON-RPC
+  and tool-error classes from the MCP contract table, and adapter class
+  families from the taxonomy compared with the package's
+  `ADAPTER_ERROR_CODES` export.
+- `--check` regenerates both reports and diffs them against the committed
+  evidence: exit 1 on drift, 3 when an artifact or the committed report is
+  missing and 4 when an artifact is malformed. Without `--check` it writes
+  the Markdown (`--out`) and JSON (`--json-out`) reports.
+- The committed report is internal evidence in `docs/internal`: it records
+  every input digest, but it is not part of the public documentation. A
+  public-only checkout has no committed copy to check.
+
+Limitations: the coverage artifact instruments the test-runner process, so
+spawned CLI and MCP subprocesses are not counted; the benchmark artifact is
+the registered baseline from one host class, so its p50/p95 describe that
+baseline rather than a fresh measurement; the adapter taxonomy is a list of
+documented codes, not a count of occurrences; and `--check` needs the same
+artifact bytes (including the CI coverage artifact) that produced the
+committed report.
+
 ## 4. Unit tests
 
 Per package:
