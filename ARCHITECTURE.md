@@ -252,11 +252,13 @@ evidence (the real host loaded the installed MCP entry and completed
 
 ### 4.5 Distribution layer
 
-- npm packages: `@nuxt-skills/core`, `@nuxt-skills/cli`, `@nuxt-skills/mcp`
-  and `@nuxt-skills/adapters`. A separate content package that carries
-  skills, references, registry and snapshots is not implemented: the content
-  lives in this repository (`skills/`, `references/`, `sources/`,
-  `snapshots/`) and travels in the snapshot named by a release.
+- npm packages: `@nuxt-skills/core`, `@nuxt-skills/content`,
+  `@nuxt-skills/cli`, `@nuxt-skills/mcp` and `@nuxt-skills/adapters`.
+  The content package carries the verified canonical snapshot (manifest,
+  meta, units, sources registry/lock/content) built from this repository's
+  `skills/`, `references/` and `sources/`; the CLI depends on it, so
+  `init` and `update` install and pin that snapshot offline. The snapshot
+  store under `snapshots/` stays a local generated artifact.
 - Public documentation in this repository.
 - Private engineering documentation in `docs/internal`.
 - Release artifacts with checksums and provenance; see RELEASE.md.

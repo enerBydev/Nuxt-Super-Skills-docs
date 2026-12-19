@@ -12,10 +12,12 @@ adapters with an evidence-backed host matrix (M3), and the release, staging,
 observability, benchmark and security work (M4) are implemented. The current
 package version is `0.1.0`, the ISS-M4-008 release candidate, and nothing is
 published to npm yet: the `v0.1.0` tag is created on `main` after promotion,
-so it is not a shipped version. M5 adds the ingestion pipeline, snapshot publication, the retrieval evaluation harness, the reproducible quality dashboard and the first domain-expansion wave, and records two no-go decisions: ADR-0013 (cloud mirror) and ADR-0014 (multi-agent runtime). The v1.0 readiness review concludes NO-GO with owner-assigned blockers, so v1.0 is not declared. The verified fixture-corpus snapshot is
+so it is not a shipped version. M5 adds the ingestion pipeline, snapshot publication, the retrieval evaluation harness, the reproducible quality dashboard and the first domain-expansion wave, and records two no-go decisions: ADR-0013 (cloud mirror) and ADR-0014 (multi-agent runtime). The v1.0 readiness review concludes NO-GO with owner-assigned blockers, so v1.0 is not declared. The release content is the canonical pack snapshot
+`sha256:00803f06510ca7bc439da3c3031ca73d3235ca3e2728e40064d2ab175e7f0322`,
+shipped by `@nuxt-skills/content` and installed by `nuxt-skills init` from a
+clean `npm install`. The fixture-corpus snapshot
 `sha256:5fe2ea3927b5c7563a9aa03800bbaceb9551356b46ac97f6ee423c25eb8e9578`
-(the ID recorded for the unreleased line; a real release will name its own
-snapshot). Only Linux is a supported platform today, and only Claude Code
+is test-only. Only Linux is a supported platform today, and only Claude Code
 reaches capability level L2 in the host matrix. Documents state what is
 specified, what is planned, and what has been verified.
 

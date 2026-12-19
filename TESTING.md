@@ -695,7 +695,7 @@ the CLI tarball's exact file list (compiled `dist/` JavaScript and
 declarations without maps, `README.md`, `LICENSE`, `package.json`) and rejects
 test files, fixtures, sources, `tsconfig.json`, contracts and internal docs.
 It checks the packed metadata (publishable, bin, exports, types, engines, files
-and the three workspace dependencies), then installs the four tarballs into
+and the four workspace dependencies), then installs the five tarballs into
 a temporary prefix with `npm install --prefix` and runs `--help`,
 `--version`, `init` (against a fixture snapshot), `list` and the MCP
 `initialize`+`ping` handshake through the installed `nuxt-skills` bin, never
@@ -815,7 +815,7 @@ Platform and execution evidence:
 
 | Item | Evidence |
 | --- | --- |
-| Local dry run (Linux, Node 24) | Executed: four tarballs packed, `SHA256SUMS` verified byte for byte; the output is recorded in the internal evaluation log |
+| Local dry run (Linux, Node 24) | Executed: five tarballs packed, `SHA256SUMS` verified byte for byte; the output is recorded in the internal evaluation log |
 | Release workflow | Reasoned, not executed: YAML parsed and statically tested; the first GitHub Actions run is pending |
 | Attestation and trusted publishing | Reasoned, not executed: they need the GitHub OIDC environment and the npm trusted publisher; they are not claimed until the first real release |
 | macOS and Windows | Not claimed: the advisory CI legs are still red (see §3), so release evidence is Linux-only |
@@ -915,6 +915,14 @@ Scenarios:
 3. Adapter install → host config merged → MCP handshake → uninstall restores.
 4. Corrupted snapshot → verify fails → query refuses → rollback works.
 5. Public-only checkout → tests and public docs work without internal docs.
+6. Clean install of only the published tarballs → `init` installs the
+   bundled canonical snapshot → `search "route middleware"` returns
+   `skills/nuxt-routing/SKILL.md`, offline under `unshare -rn`.
+   `test/content-distribution.test.mjs` proves the bundle identity and the
+   reproducible content tarball; `scripts/e2e-content-install.mjs` records the
+   full install-and-query evidence, and
+   `packages/cli/test/packaging.test.mjs` exercises the same path from an
+   installed prefix.
 
 Host tests are labeled by capability level (L0–L3, see HARNESSES.md) and
 record host name, version and transcript. `packages/adapters/test/hosts.test.mjs`
@@ -1097,7 +1105,10 @@ Implemented (M0–M4):
 
 ```bash
 npm ci                                # locked development toolchain
-npm run build                         # build all four workspace packages
+npm run build                         # build all five workspace packages
+npm run content:build                 # rebuild the @nuxt-skills/content snapshot bundle
+npm run content:check                 # fail when the checked-out bundle is stale
+node scripts/e2e-content-install.mjs   # pack + clean install + offline init/search evidence
 npm test                              # build, then every node:test suite
 npm run typecheck                     # strict TypeScript check
 npm run lint                          # ESLint flat config
