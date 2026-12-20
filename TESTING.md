@@ -836,6 +836,14 @@ stores:
   the snapshot bytes and the pins equal the manifest;
 - `snapshot activate` rolls the session back to the previous published ID and
   both snapshots still verify;
+- a lockfile edited after planning is refused with `PUBLISH_LOCK_CHANGED`
+  (exit 4) and the edit is kept; a held guard fails with `PUBLISH_LOCK_BUSY`
+  without touching the guard or the lockfile;
+- two publications planned from the same bytes: exactly one wins, the loser
+  fails with `PUBLISH_LOCK_CHANGED`, and the file on disk is the winner's
+  valid bytes;
+- the lockfile temporary name is unique: a sentinel at the fixed legacy name
+  survives a publication;
 - JSON output carries no host path and a fetch canary proves the path is
   offline.
 
@@ -1093,6 +1101,9 @@ Limitations:
 | Concurrent activation | Readers observe only complete session documents while activations race; the final file is one valid session and no temporary file remains |
 | Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
 | Provenance spoofing | Unknown source ID never falls back to another record; prototype-named IDs resolve through `Map`, never the prototype chain; a content helper refuses to emit content without a usable licence |
+| Artifact sink | A symlink planted at the `logs/`, `metrics/` or `traces/` directory or at an artifact file name is refused and the target stays untouched; a group-writable root, a group-writable artifact and a foreign owner are refused |
+| Store race | An entry deleted between `readdir` and `lstat` is skipped by `listSnapshots`; an entry deleted during the verification walk maps to `SNAPSHOT_UNIT_MISSING`; a registry file swapped for a symlink after `lstat` is refused without reading the target |
+| Publication race | The lockfile is replaced under an exclusive guard with a unique temporary name and a compare-and-swap: a concurrent edit fails with `PUBLISH_LOCK_CHANGED`, a held guard with `PUBLISH_LOCK_BUSY`, and of two planned publications exactly one wins |
 
 `packages/core/test/security.test.mjs` is the adversarial cross-module suite. It is independent of the per-module contract tests: every hostile value is fed to the real public entry points against the built JavaScript, and each finding fixed by the hardening issue keeps one regression test. Its mutation baseline reverts each fix in a temporary copy and requires the suite to fail.
 
