@@ -2,8 +2,11 @@
 
 Status: strategy specified in M0; the adapter layer and its fixture-home
 tests exist in M3 (ISS-M3-007), and M3-008 records the host verification
-matrix. Claude Code has L2 evidence (a real MCP handshake); no host is claimed
-as supported above its recorded level, and L3 is not claimed.
+matrix. ISS-H2-001 (adapter hardening, wave 2) made the installed-skills
+surface real for every host, moved OpenCode to its V2 configuration shape
+and taught the adapter the host configuration variables. Claude Code has L2
+evidence (a real MCP handshake); no host is claimed as supported above its
+recorded level, and L3 is not claimed.
 
 ## 1. What "harness" means here
 
@@ -40,11 +43,18 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
 - Canonical format: a directory per skill with `SKILL.md` frontmatter and
   optional references.
 - Adapter behavior: the library copies a provided skill source into the
-  host's skills directory (it never links). The CLI does not pass a skill
-  source yet, so `adapter install` currently merges the instruction block and
-  the MCP entry and reports the skills surface as skipped. A host without a
-  skills directory gets the instruction block and the MCP entry, with no
-  skill files.
+  host's skills directory (it never links). `adapter install --skills-source
+  <dir>` installs an explicit pack; without the flag the CLI uses the
+  product's canonical pack when it is available (the repository `skills/`
+  tree in a checkout, else the `@nuxt-skills/content` snapshot). The surface
+  is reported as skipped only when no source is given and no canonical pack
+  exists. A host without a skills directory gets the instruction block and
+  the MCP entry, with no skill files.
+- Canonical mapping: the router at `skills/SKILL.md` is installed as
+  `nuxt-super-skills/SKILL.md`; each domain directory is installed under its
+  own name. The managed instruction block names the installed skills (router
+  first) or states that none were installed; it never asks for the router
+  when the router is not installed.
 - Router-always/domain-selection is not implemented, and no numeric size
   budget is enforced: the instruction block is small by construction.
 
@@ -59,8 +69,17 @@ canonical input. If the marker is missing, the adapter refuses to overwrite.
 ### 3.3 MCP configuration
 
 - The server command is `nuxt-skills mcp`, stdio transport, read-only tools.
+- OpenCode uses the V2 shape: the entry is `mcp.servers.nuxt-skills` with
+  `type: "local"` and a `command` array. V2 has no `enabled` field: a server
+  connects unless `disabled` is `true`, and the host's own output omits the
+  flag for an enabled server, so the managed entry omits it too. A legacy
+  pre-V2 entry under `mcp.nuxt-skills` is reported as a collision, never
+  left to coexist.
 - Config is merged into existing host configuration; conflicts are reported,
-  never silently overwritten.
+  never silently overwritten. OpenCode loads `opencode.json` and
+  `opencode.jsonc` together (the `.jsonc` wins within a directory): an entry
+  already managed in either document is never duplicated into the other, and
+  a different entry there is a collision.
 - Secrets are not needed for the local server. If a host requires an env
   entry, the adapter writes only a reference to an existing environment
   variable, never a token value.
@@ -87,12 +106,17 @@ No host is called "supported" above its row.
 Every row starts unverified. "Surface" entries are hypotheses confirmed (or
 left unverified) by the M3-008 host-verification work, not promises.
 
+Every adapter row states each surface separately: what the adapter verifies in a
+fixture home, what the host itself verified, and what is still only claimed.
+The Level column is the highest level with recorded evidence (HOST_VERIFICATION
+in `packages/adapters/src/verification.ts`), never a per-surface promise.
+
 | Host | Instruction surface | Skills surface | MCP transport | Level | Evidence |
 | --- | --- | --- | --- | --- | --- |
-| OpenCode | `AGENTS.md` | `skills/` (Agent Skills) | stdio | L1 | `packages/adapters/test/hosts.test.mjs` (fixture home); L2 not claimed: `opencode mcp list --standalone` reported no servers even for a configuration the host itself wrote (2.4.3) |
-| Claude Code | `CLAUDE.md` | `skills/` (Agent Skills) | stdio | L2 | `packages/adapters/test/hosts.test.mjs` real-handshake test; transcript `ISS-M3-008:claude-code-l2` (§5.1) |
-| Codex CLI | `AGENTS.md` | To verify (no verified directory) | stdio | L0 | Fixture-home install verified (`hosts.test.mjs`); `codex mcp list` recognises the installed entry as enabled but performs no handshake; no skills surface |
-| Gemini CLI | `GEMINI.md` | To verify (extensions are a different format) | stdio | L0 | Fixture-home install only (`hosts.test.mjs`); the `gemini` binary is absent on the evidence machine |
+| OpenCode | `AGENTS.md` (managed block; fixture-verified) | `skills/` (Agent Skills; adapter-installed, fixture-verified) | stdio, `mcp.servers` V2 (fixture-verified) | L1 | `packages/adapters/test/hosts.test.mjs` (fixture home); L2 not claimed: `opencode mcp list --standalone` reported no servers even for a configuration the host itself wrote (2.4.3) |
+| Claude Code | `CLAUDE.md` (fixture-verified; loaded by the host) | `skills/` (Agent Skills; fixture-verified) | stdio (loaded by the host, handshake verified) | L2 | `packages/adapters/test/hosts.test.mjs` real-handshake test; transcript `ISS-M3-008:claude-code-l2` (§5.1) |
+| Codex CLI | `AGENTS.md` (fixture-verified) | `skills/` (Agent Skills; upstream-documented, adapter-installed in a fixture home) | stdio, TOML (entry merged; host lists it, no handshake) | L1 | Fixture-home install verified (`hosts.test.mjs`); `codex mcp list` recognises the entry but performs no handshake, so L2 is not claimed; skills directory per `openai/codex` `docs/skills.md` |
+| Gemini CLI | `GEMINI.md` (fixture-verified) | `skills/` (Agent Skills; upstream-documented, adapter-installed in a fixture home) | stdio, JSON (entry merged; binary absent) | L1 | Fixture-home install verified (`hosts.test.mjs`); the `gemini` binary is absent on the evidence machine, so L2 is not claimed; skills directory per `gemini-cli` `docs/cli/skills.md` |
 | Cursor | Rules/`AGENTS.md` | To verify | stdio | L0 | To verify |
 | GitHub Copilot | Copilot instructions | To verify | stdio (agent-dependent) | L0 | To verify |
 
@@ -114,8 +138,8 @@ green without pretending to have run it.
 | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | 2.1.337 (Claude Code) | L2 | `HOME=<fixture> XDG_CONFIG_HOME=<fixture>/.config PATH=<fixture>/bin:$PATH claude mcp list` (fixture project trusted; `<fixture>/bin/nuxt-skills` runs the real `nuxt-skills mcp`) | `ISS-M3-008:claude-code-l2` (`docs/internal/evidence/ISS-M3-008/claude-code-l2.jsonl`) | 2026-12-18 | Linux x86_64; Node 24.22.3 |
 | OpenCode | 2.4.3 | L1 | `opencode mcp list --standalone` (attempted with an isolated HOME) · `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the host command did not enumerate its own configured server | 2026-12-18 | Linux x86_64 |
-| Codex CLI | 0.167.2 | L0 | `codex mcp list` (isolated HOME) · `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the host lists the entry as enabled but opens no MCP session | 2026-12-18 | Linux x86_64 |
-| Gemini CLI | not installed | L0 | `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the binary is absent | 2026-12-18 | Linux x86_64 |
+| Codex CLI | 0.167.2 | L1 | `codex mcp list` (isolated HOME) · `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the host lists the entry but opens no MCP session | 2026-12-18 | Linux x86_64 |
+| Gemini CLI | not installed | L1 | `npm test -w @nuxt-skills/adapters` (fixture home) | No L2 transcript: the binary is absent | 2026-12-18 | Linux x86_64 |
 
 Inline excerpt of the Claude Code transcript (direction is host → server):
 
@@ -183,8 +207,8 @@ The instruction block is a signpost, not a copy of the knowledge pack:
 
 ```text
 nuxt-skills adapter detect [--json]
-nuxt-skills adapter plan <host> [--json]
-nuxt-skills adapter install <host> [--dry-run] [--force]
+nuxt-skills adapter plan <host> [--skills-source <dir>] [--json]
+nuxt-skills adapter install <host> [--dry-run] [--force] [--skills-source <dir>]
 nuxt-skills adapter uninstall <host>
 ```
 
@@ -201,11 +225,29 @@ These commands are implemented by ISS-M3-007 (API.md §4.10). They manage
 user-level host configuration only: project instruction files are never
 touched. `plan` and `install --dry-run` write nothing, `install` is
 idempotent and reversible, and `--force` is required to replace unmanaged
-conflicting content. Codex CLI and Gemini CLI have no verified skills
-directory, so only the instruction block and the MCP entry apply to them.
-Claude Code is the only host with L2 evidence (the real host loaded the
-installed MCP entry and completed initialize + tools/list); OpenCode, Codex CLI
-and Gemini CLI remain L0/L1 and L3 is not claimed. See §5.
+conflicting content. All four hosts have a skills surface: the adapter copies
+the pack when a source is provided (or the product's canonical pack is
+available) and the instruction block names what it installed. Claude Code is
+the only host with L2 evidence (the real host loaded the installed MCP entry
+and completed initialize + tools/list); the other three are L1 and L3 is not
+claimed. See §5.
+
+The adapter reads exactly the host configuration variables the host reads,
+with the host's own precedence:
+
+| Host | Variable | Effect |
+| --- | --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` | Replaces `~/.claude` (instructions, skills, settings) and moves `~/.claude.json` with it |
+| Codex CLI | `CODEX_HOME` | Root of the Codex state: `config.toml`, `AGENTS.md` and `skills/` |
+| Gemini CLI | `GEMINI_CLI_HOME` | Replaces the home directory; `.gemini` is appended (wins over the next row) |
+| Gemini CLI | `GEMINI_CONFIG_DIR` | Names the Gemini configuration directory directly (older releases) |
+| OpenCode | `OPENCODE_CONFIG_DIR` | Relocates the global config directory (`AGENTS.md`, `skills/`, `opencode.json`) |
+| OpenCode | `OPENCODE_CONFIG` | Names the MCP configuration document loaded after the global config |
+
+Values are taken literally: a leading `~` is not expanded and a non-absolute
+value is reported (and blocks install) instead of being guessed. An empty
+value counts as unset. The selected roots become the anchors of every write,
+so an override outside the home is still confined and symlink-checked.
 
 ## 8. Related documents
 

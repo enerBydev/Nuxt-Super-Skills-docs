@@ -522,7 +522,8 @@ Per package:
   healthy environment and every broken shape (missing config, missing
   session, stale pin (4), missing snapshot (5), unreadable session/store
   permissions with the exact chmod remediation, absent docs submodules as
-  warnings, altered snapshot (4) with an invalid index, invalid config (5)),
+  warnings only in a product-checkout fixture (a foreign project reports
+  none), altered snapshot (4) with an invalid index, invalid config (5)),
   plus a full-tree before/after comparison including nanosecond mtimes and
   content hashes that proves it never writes, byte-identical repeats,
   envelope validity, human/JSON agreement and exit codes 0/4/5. Round 2
@@ -589,6 +590,16 @@ Per package:
   empty skills source is skipped rather than "installed" with zero files; a
   forced install over drift refreshes the backup so uninstall restores the
   user's edits byte-exactly; and a directory fsync failure is reported.
+  ISS-H2-001 (#113) adds: the instruction block names the installed skills or
+  states that none were installed (it never asks for a router it did not
+  install, and install passes the real skills status); the canonical pack maps
+  the router to `nuxt-super-skills/SKILL.md` and each domain to its
+  directory, and uninstall removes every copied file; every host configuration
+  variable is exercised in a table (the override is written and the default is
+  not), `OPENCODE_CONFIG` is the managed MCP document,
+  `GEMINI_CLI_HOME` wins over `GEMINI_CONFIG_DIR`, the OpenCode V2
+  `mcp.servers` shape is written, a pre-V2 or `opencode.jsonc` entry is
+  reported and never duplicated, and a relative override blocks the install.
 - `hosts.test.mjs` adds the host verification matrix: per host, read-only
   detection, the exact installed file set, an idempotent second install and a
   byte-exact uninstall in a fixture home; a verification ledger that refuses an
