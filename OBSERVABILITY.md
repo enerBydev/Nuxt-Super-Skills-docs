@@ -218,8 +218,17 @@ reports/
 - Log lines are appended as they arrive. Metric and trace documents are
   canonical JSON written by `flush()`:
   `{"schemaVersion":1,"records":[...]}`.
-- The directory is created on demand; files are written with owner-only
-  permissions.
+- The directory is created on demand. `logs/`, `metrics/` and `traces/` are
+  created `0700`; every entry must be owned by the invoking user and
+  inaccessible to group and others, and each artifact is opened with
+  `O_NOFOLLOW` and re-checked through its descriptor. A symbolic link planted
+  at a directory or at a file name is refused, never followed, so it cannot
+  redirect a log, metric or trace write. The artifact root itself is
+  resolved (a symlinked root is allowed) but must be owned by the invoking
+  user and must not be writable by group or others; a shared
+  `reports/` directory is fine, a world-writable one is refused. Node has no
+  `openat`, so a parent directory swapped between the check and the open is
+  outside the guarantee; the private modes are what rule it out in practice.
 
 ## 10. Health and doctor
 

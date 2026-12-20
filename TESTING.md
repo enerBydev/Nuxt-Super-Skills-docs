@@ -24,9 +24,10 @@ MCP suite, M3-006 the frozen MCP contract, M4-001 the quality matrix, M4-002
 and M4-003 the release and staging policy suites, M4-004 the observability
 suites, M4-005 the benchmark policy and its ratio gate, M4-006 the licence
 policy and secret checks, and M5-003 the retrieval evaluation harness with
-its golden and holdout sets and the baseline decision gate. Two GitHub Actions
+its golden and holdout sets and the baseline decision gate. Three GitHub Actions
 workflows run the suite: `docs` (the public documentation audit and the
-toolchain on Node 22) and `ci` (a Linux, macOS and Windows matrix on Node 22,
+toolchain on Node 22), `host-evidence` (scheduled L2 host handshake against
+the evidence ledger) and `ci` (a Linux, macOS and Windows matrix on Node 22,
 plus Node 24 on Linux, that runs typecheck, lint, the unit/integration suites,
 the contract, determinism and security suites, the public audit and a coverage
 artifact). Only the Linux legs are green and a support claim today; the
@@ -71,7 +72,11 @@ The audit validates:
 
 - every file in each repository appears in its `FILE-MANIFEST.md`, and every
   manifest entry exists;
-- every relative Markdown link resolves;
+- every relative Markdown link resolves, including its `#anchor`: anchors are
+  checked against the target document's heading slugs (GitHub slugification:
+  lowercase, punctuation dropped, spaces to hyphens, duplicates suffixed
+  `-1`, `-2`, ...), explicit HTML `id`/`name` values and generated footnote
+  anchors; a broken anchor is `LINK_ANCHOR_BROKEN`;
 - every document in each docs repository is reachable from its README;
 - requirement IDs are unique and every reference resolves;
 - ADR IDs are unique and match their filenames;
@@ -85,9 +90,9 @@ The audit validates:
 Inputs larger than the audit's bounded size limit fail with `FILE_TOO_LARGE`;
 they are never silently skipped.
 
-Known limits, deliberately not covered: external URLs are not fetched,
-Markdown anchors are not validated, and gitlink checks are local (they do not
-confirm that the remote commit is reachable). The link parser is not a full
+Known limits, deliberately not covered: external URLs are not fetched, and
+gitlink checks are local (they do not confirm that the remote commit is
+reachable). The link parser is not a full
 CommonMark implementation: nested brackets in link text and links inside
 four-space-indented list continuations are not guaranteed to be recognised.
 Escaped links and code spans of any backtick length are covered by tests.
@@ -615,7 +620,10 @@ Per package:
   `OPENCODE_CONFIG*`) are stripped from the host environment and the guard
   rejects any that would point outside the fixture; a regression sets
   `CLAUDE_CONFIG_DIR` to a temporary directory and proves the host never writes
-  there. The test skips when the binary is absent.
+  there. When the binary exists, the observed `<binary> --version` is compared
+  with the ledger version: a mismatch (or a failed handshake) demotes the row to
+  L1 and fails the test with the `RISK-009` entry, never a silent green. The
+  test skips explicitly when the binary is absent.
 
 Properties worth testing with generated cases:
 
@@ -847,6 +855,14 @@ stores:
   the snapshot bytes and the pins equal the manifest;
 - `snapshot activate` rolls the session back to the previous published ID and
   both snapshots still verify;
+- a lockfile edited after planning is refused with `PUBLISH_LOCK_CHANGED`
+  (exit 4) and the edit is kept; a held guard fails with `PUBLISH_LOCK_BUSY`
+  without touching the guard or the lockfile;
+- two publications planned from the same bytes: exactly one wins, the loser
+  fails with `PUBLISH_LOCK_CHANGED`, and the file on disk is the winner's
+  valid bytes;
+- the lockfile temporary name is unique: a sentinel at the fixed legacy name
+  survives a publication;
 - JSON output carries no host path and a fetch canary proves the path is
   offline.
 
@@ -981,9 +997,13 @@ Host tests are labeled by capability level (L0–L3, see HARNESSES.md) and
 record host name, version and transcript. `packages/adapters/test/hosts.test.mjs`
 runs a real host only when its binary is installed, always against an isolated
 `HOME`/`XDG_CONFIG_HOME` fixture under the test sandbox, and asserts the real
-configuration is unchanged; otherwise the test skips and the row stays L0/L1.
-A host that cannot run in CI is verified manually with the same script and its
-evidence stored in `docs/internal`.
+configuration is unchanged; otherwise the test skips explicitly and the row
+stays L0/L1. A host that cannot run in CI is verified manually with the same
+script and its evidence stored in `docs/internal`. The scheduled
+`host-evidence` workflow runs the same host suite weekly and on demand: it
+installs no host, so an absent binary is an explicit skip, and a present binary
+whose version differs from the ledger fails the job with the demotion outcome
+(L1 row plus `RISK-009`) required by [HARNESSES.md §5.2](HARNESSES.md#52-demotion-when-a-host-upgrade-breaks-the-flow).
 
 ## 8. Determinism tests (offline core pipeline, implemented in M1)
 
@@ -1104,8 +1124,11 @@ Limitations:
 | Concurrent activation | Readers observe only complete session documents while activations race; the final file is one valid session and no temporary file remains |
 | Blocking special file | FIFO used as `manifest.json`; non-blocking open plus a bounded subprocess timeout proves `verify` and `commit` reject it instead of hanging |
 | Provenance spoofing | Unknown source ID never falls back to another record; prototype-named IDs resolve through `Map`, never the prototype chain; a content helper refuses to emit content without a usable licence |
+| Artifact sink | A symlink planted at the `logs/`, `metrics/` or `traces/` directory or at an artifact file name is refused and the target stays untouched; a group-writable root, a group-writable artifact and a foreign owner are refused |
+| Store race | An entry deleted between `readdir` and `lstat` is skipped by `listSnapshots`; an entry deleted during the verification walk maps to `SNAPSHOT_UNIT_MISSING`; a registry file swapped for a symlink after `lstat` is refused without reading the target |
+| Publication race | The lockfile is replaced under an exclusive guard with a unique temporary name and a compare-and-swap: a concurrent edit fails with `PUBLISH_LOCK_CHANGED`, a held guard with `PUBLISH_LOCK_BUSY`, and of two planned publications exactly one wins |
 
-`packages/core/test/security.test.mjs` is the adversarial cross-module suite. It is independent of the per-module contract tests: every hostile value is fed to the real public entry points against the built JavaScript, and each finding fixed by the hardening issue keeps one regression test. Its mutation baseline reverts each fix in a temporary copy and requires the suite to fail.
+`packages/core/test/security.test.mjs` is the adversarial cross-module suite. It is independent of the per-module contract tests: every hostile value is fed to the real public entry points against the built JavaScript, and each finding fixed by the hardening issue keeps one regression test. Its mutation baseline is executable: `node scripts/mutation-check.mjs --all` copies the repository to a temporary directory, reverts one documented fix per mutation, rebuilds and requires the designated suite to fail (`test/mutation-policy.test.mjs` validates every definition statically). The temporary copy is deleted and the real tree is never written.
 
 `packages/mcp/test/security.test.mjs` is the adversarial suite of the MCP server, run by `npm test -w @nuxt-skills/mcp` over the real protocol: the built stdio server in a subprocess, or the documented programmatic `createMcpServer` API. The trust model is the one in ARCHITECTURE §10: every byte from the MCP client is untrusted, the pinned snapshot is trusted only after its own verification, and upstream document content is untrusted data. Covered classes: oversized request lines (1 MiB), nesting depth (32), oversized query (512 code points), resource URI (1024 code units), tool output (document budget, result count, pack budget) and a resource over 256 KiB, each with its documented error and a resynchronized stream; timeout with the abort delivered to the handler, nothing left in flight and no late response written; a concurrent flood past four in-flight requests answered with `BUSY` for each request's own id while the server stays responsive; hostile skill documents (fake instructions, HTML/script, `data:` and `javascript:` URLs, template syntax, shell substitutions, fake frontmatter, ANSI/C1/bidi controls) returned as inert, byte-identical structured data with global, fetch, file and environment canaries; prototype-named request members that never pollute; and bounded error echoes (128 code units for a request-controlled name, including a member of a tool's `arguments`; resource URIs truncate on a code-point boundary). Every error collected by the suite is checked for a stack field or frame, an absolute host path, an internal module name, a file URL and an environment value.
 
@@ -1178,9 +1201,11 @@ UPDATE_MCP_CONTRACT=1 npm test -w @nuxt-skills/mcp   # same protocol for the MCP
 UPDATE_GOLDEN=1 npm test -w @nuxt-skills/core        # golden change: write a review diff and fail
 UPDATE_GOLDEN=1 ACCEPT_GOLDEN=1 npm test -w @nuxt-skills/core   # only after reviewing the diff
 node packages/cli/dist/main.js --help  # the built binary itself
-npm run docs:audit                    # documentation audit
+npm run docs:audit                    # documentation audit (links and anchors)
 npm run docs:audit:public             # public-only audit used by CI
 npm run docs:audit:strict             # requires docs/internal
+npm run mutation:check -- --all       # revert each documented fix and require its test to fail
+npm run mutation:check -- --mutation mcp-bounded-echo   # one documented mutation
 node scripts/build-snapshot.mjs      # immutable fixture snapshot -> snapshots/
 node scripts/verify-snapshot.mjs     # verify the store; exit 4 on tampering
 node scripts/verify-engines.mjs      # Node >=22 engine policy

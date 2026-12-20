@@ -2136,9 +2136,19 @@ Publication:
   reuses the single store entry; an existing invalid entry is never
   overwritten, and no other snapshot is removed, so the previous ID stays
   available for `snapshot activate` (rollback).
-- The lockfile is replaced after the commit with an fsync'd temporary file and
-  a rename. The written bytes are exactly the snapshot's
-  `sources/registry.lock.json` unit, so a rebuild from the repository
+- The lockfile is replaced after the commit under an exclusive guard
+  (`sources/registry.lock.json.publish-lock`, created with `O_EXCL`): a
+  unique temporary name (`pid` plus random hex) is written, fsync'd and
+  renamed. The target must still hold the exact bytes read and verified during
+  planning (compare-and-swap): a concurrent edit fails with
+  `PUBLISH_LOCK_CHANGED` instead of being overwritten, and a publisher that
+  loses the guard fails with `PUBLISH_LOCK_BUSY` (both exit 4). A guard is
+  never removed by another process; one left by a crashed publisher is
+  removed by hand after confirming that PID is gone (as with
+  `git index.lock`). A writer that ignores the guard (a plain editor) can
+  still change the file between the check and the rename; the guard
+  serializes publishers, not arbitrary editors. The written bytes are exactly
+  the snapshot's `sources/registry.lock.json` unit, so a rebuild from the repository
   reproduces the same snapshot ID; the file is re-parsed and re-verified after
   the rename.
 - The unified diff and a per-source summary (version, commit, retrieval date,

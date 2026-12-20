@@ -125,14 +125,19 @@ Rules for updating the matrix:
 - A row moves up a level only with a reproducible command, host version and
   artifact in the internal evaluation log.
 - A host upgrade that breaks an adapter demotes the row and opens a risk
-  entry (§5.2).
+  entry (§5.2). The version of the binary that produced a row is part of its
+  evidence: the scheduled `host-evidence` workflow fails when an installed
+  host reports a different version than the ledger, instead of keeping a stale
+  green (§5.3).
 - "Supported" without a level and evidence is not allowed in any document.
 
 ### 5.1 Recorded verification evidence
 
 Host versions come from `<binary> --version`; the environment is Linux
-x86_64. A host test that needs the binary skips when it is absent, so CI stays
-green without pretending to have run it.
+x86_64. A host test that needs the binary skips explicitly when it is absent,
+so CI never pretends to have run it. When the binary is present, the adapters
+suite compares the observed version with the ledger row and fails on a
+mismatch: a row is evidence for one host version, not a permanent label.
 
 | Host | Host version | Level | Exact command | Transcript | Date | Environment |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -192,7 +197,28 @@ verified row, the row is demoted to L1 and a risk incident is opened:
 
 `demoteOnHostUpgrade()` implements steps 3 and 6 as data: it returns the
 demoted row plus the `RISK-009` entry, or `null` when the handshake still
-works. The adapters suite asserts both outcomes.
+works. `checkHostEvidence()` wires it to the version check: a host version
+that differs from the ledger invalidates the recorded transcript and demotes
+exactly like a failed handshake. The adapters suite asserts both outcomes.
+
+### 5.3 Scheduled L2 evidence enforcement
+
+`.github/workflows/host-evidence.yml` runs every Monday and on demand
+(`workflow_dispatch`). It installs no host, builds the workspace and runs the
+real host suite:
+
+```bash
+node --test packages/adapters/test/hosts.test.mjs
+```
+
+- Binary present: the host performs initialize + tools/list in the isolated
+  fixture home and the test fails if the observed version differs from the
+  ledger or the handshake breaks, printing the L1 row and the `RISK-009`
+  entry to open (the demotion steps are in [§5.2](#52-demotion-when-a-host-upgrade-breaks-the-flow)).
+- Binary absent: the test reports an explicit skip (with a workflow notice),
+  never a silent pass.
+- The job is least-privilege, uses no secret, and never touches the real host
+  configuration.
 
 ## 6. Router and instruction budget
 
