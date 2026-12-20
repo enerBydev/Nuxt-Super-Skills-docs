@@ -695,7 +695,7 @@ and never executed.
 | `session` | `{ path, exists, valid, snapshotId, errorCode }`; `snapshotId` is read best-effort even from an invalid document |
 | `snapshot` | `{ pinned, source: "session"\|"config"\|"none", installed, verified, errorCode, unitPath }` |
 | `index` | `{ persisted: false, available, state: "ready"\|"invalid"\|"unavailable", reason }`; this build derives the index in memory and persists nothing |
-| `docs` | `[{ name: "public"\|"internal", path, state: "present"\|"absent"\|"invalid" }]` |
+| `docs` | `[{ name: "public"\|"internal", path, state: "present"\|"absent"\|"invalid"\|"not-applicable" }]`; `not-applicable` outside the product checkout |
 | `paths` | `[{ role: "config"\|"session"\|"store"\|"sessionDirectory", path, kind, mode, readable, writable, executable }]` in that order |
 | `problems` | `[{ id, severity: "error"\|"warning", message, remediation, remediationExecutable }]` in fixed probe order; `remediationExecutable` is false only when the command needs a path doctor cannot know or is an action, not a command |
 
@@ -713,6 +713,12 @@ Determinism: fixed field and probe order; no timestamp, hostname, platform,
 user, PID or uptime. The resolved absolute paths and permission modes are
 part of the report by contract (as with `init --json`), so they are its only
 host-dependent values; two runs in the same environment are byte-identical.
+
+The docs submodule check is scoped to the product checkout: it runs only when
+the project root's `package.json` names `nuxt-super-skills` and its
+`.gitmodules` declares `docs/public` or `docs/internal`. In any other project
+(an end user's application) both entries have state `not-applicable` and no
+`DOCS_*` problem is reported; the rest of the report is unchanged.
 
 Remediation is chosen so the printed command heals the reported state.
 Commands that resolve the project are prefixed with `cd <project> &&` so
@@ -751,8 +757,8 @@ environment and executes the remediation unless it is marked non-executable.
 
 ```text
 nuxt-skills adapter detect [--host <name>] [--json]
-nuxt-skills adapter plan <host> [--json]
-nuxt-skills adapter install <host> [--dry-run] [--force] [--json]
+nuxt-skills adapter plan <host> [--skills-source <dir>] [--json]
+nuxt-skills adapter install <host> [--dry-run] [--force] [--skills-source <dir>] [--json]
 nuxt-skills adapter uninstall <host> [--json]
 ```
 
@@ -777,8 +783,17 @@ below the Nuxt Skills home (`<home>/adapters/<host>/`).
   nothing.
 - `install` performs that plan: the instruction block is merged between
   versioned markers, the MCP entry is merged into the host document
-  (JSON/JSONC or TOML) and skill directories are copied when a skill source
-  is provided (the CLI passes none, so its skills surface is skipped). It is
+  (JSON/JSONC or TOML) and skill directories are copied from
+  `--skills-source <dir>` or, without the flag, from the product's canonical
+  pack when it is available (the repository `skills/` tree in a checkout,
+  else the `@nuxt-skills/content` snapshot). The canonical mapping installs
+  the router (`skills/SKILL.md`) as `nuxt-super-skills/SKILL.md` and each
+  domain directory under its own name. The surface is reported as `skipped`
+  only when no source is given and no canonical pack exists; an empty source
+  is also skipped, never `installed` with zero files. The managed block names
+  the installed skills (router first) and asks for the router only when the
+  router is installed; with the surface skipped or unsupported it says that
+  no skills were installed. It is
   idempotent
   (a second install changes no byte), atomic (temporary file, fsync, rename)
   and reversible (original bytes are backed up under
@@ -815,15 +830,37 @@ drift, and for a symlinked, special, oversized, non-UTF-8 or tampered
 host/state file; 1 for a write or rollback failure. 5 and 6 are not
 reachable.
 
+Host configuration environment (read exactly like the host reads it;
+empty values count as unset):
+
+| Host | Variable | Effect and precedence |
+| --- | --- | --- |
+| Claude Code | `CLAUDE_CONFIG_DIR` | Replaces `~/.claude` for instructions, skills and settings, and moves `~/.claude.json` with it |
+| Codex CLI | `CODEX_HOME` | Root of the Codex state (`config.toml`, `AGENTS.md`, `skills/`) |
+| Gemini CLI | `GEMINI_CLI_HOME` | Replaces the home directory; `.gemini` is appended; wins over `GEMINI_CONFIG_DIR` |
+| Gemini CLI | `GEMINI_CONFIG_DIR` | Names the Gemini configuration directory directly (older releases) |
+| OpenCode | `OPENCODE_CONFIG_DIR` | Relocates the global config directory (`AGENTS.md`, `skills/`, `opencode.json`) |
+| OpenCode | `OPENCODE_CONFIG` | Names the MCP configuration document loaded after the global config |
+
+Values are literal: a leading `~` is not expanded (Claude Code does not expand
+it either) and a non-absolute value is reported as a `host-environment`
+collision that blocks install, instead of silently writing the default. A
+variable superseded by a higher-precedence one is reported, not an error. The
+selected roots are the anchors of every write, so an override outside the home
+is still confined and symlink-checked.
+
 Limits and format rules:
 
 - Only user-level configuration is managed; project instruction files are
   never touched.
-- Codex CLI and Gemini CLI have no verified skills directory, so they get
-  the instruction block and MCP entry only.
+- Skills surfaces: OpenCode `<config>/skills`, Claude Code
+  `<config>/skills`, Codex CLI `$CODEX_HOME/skills` (`openai/codex`
+  `docs/skills.md`) and Gemini CLI `$GEMINI_CLI_HOME/.gemini/skills`
+  (`gemini-cli` `docs/cli/skills.md`; the `~/.agents/skills` alias takes
+  precedence within the tier).
 - No host has been driven through an end-to-end agent turn, so L3 is never
   claimed. Claude Code is L2 after loading the installed MCP entry and
-  completing initialize + tools/list; every other row is L0/L1
+  completing initialize + tools/list; the other three adapters are L1
   (HARNESSES.md).
 - Codex TOML: only the exact `[mcp_servers.nuxt-skills]` header is managed.
   Any other spelling or structure that declares the same path is refused
@@ -839,6 +876,14 @@ Limits and format rules:
   array-of-tables elements (`[[profiles.work]]`) are scoped: the same key in
   two elements is not a duplicate, while a table redefined inside one element
   or a table declared after an array of the same name is still refused.
+- OpenCode V2: the managed entry is `mcp.servers.nuxt-skills` with
+  `type: "local"` and a `command` array. V2 has no `enabled` field (a server
+  connects unless `disabled` is `true`), and the host's own output omits the
+  flag for an enabled server, so the managed entry omits it too. A legacy
+  pre-V2 entry under `mcp.nuxt-skills` is a non-forceable collision. OpenCode
+  loads `opencode.json` and `opencode.jsonc` together: an entry already managed
+  in the other document is never duplicated, and a different entry there is a
+  non-forceable collision.
 - JSON/JSONC (and TOML): comments, trailing commas and a leading UTF-8 BOM
   are preserved. Inserted lines follow the document's dominant line
   terminator (a CRLF document never gains a lone LF), and a one-segment key
